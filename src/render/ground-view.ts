@@ -12,6 +12,9 @@ import { groundUniforms } from './terrain-mesh';
 export class GroundView {
   private tex: THREE.DataTexture;
   private data: Uint8Array;
+  /** Track and road fields, before packing into the texture. */
+  private track: Float32Array;
+  private road: Float32Array;
   private acc = Infinity;
   private routes: THREE.LineSegments;
   private routePos = new Float32Array(0);
@@ -23,6 +26,8 @@ export class GroundView {
   ) {
     const n = sim.state.ground.size;
     this.data = new Uint8Array(n * n * 4);
+    this.track = new Float32Array(n * n);
+    this.road = new Float32Array(n * n);
     this.tex = new THREE.DataTexture(this.data, n, n, THREE.RGBAFormat);
     this.tex.magFilter = THREE.LinearFilter;
     this.tex.minFilter = THREE.LinearFilter;
@@ -62,14 +67,24 @@ export class GroundView {
 
   private refreshTexture() {
     const g = this.sim.state.ground;
-    const d = this.data;
+    const tr = this.track;
+    const rd = this.road;
     for (let k = 0; k < g.wear.length; k++) {
       const l = g.level[k];
       const w = g.wear[k];
-      // Trampled: creeping up to a track, full once it is one.
-      const r = l >= 1 ? 1 : Math.min(1, w / WEAR.trackOn) * 0.6;
-      d[k * 4] = r * 255;
-      d[k * 4 + 1] = l === 2 ? 255 : 0;
+      // Continuous in wear, but with a clear step at the cell's level, so the
+      // smoothed 0.5 contour (where the shader draws the road's edge) follows
+      // what the sim counts as track or road. Trampled grass creeps up below.
+      tr[k] = l >= 1 ? 0.8 + 0.2 * Math.min(1, w / WEAR.roadOn) : Math.min(1, w / WEAR.trackOn) * 0.4;
+      const v = Math.min(1, Math.max(0, (w - WEAR.roadOff) / (WEAR.roadOn - WEAR.roadOff)));
+      rd[k] = l === 2 ? 0.7 + 0.3 * v : 0.3 * v;
+    }
+    // No blur here: the shader's bicubic lookup smooths the steps between
+    // cells, and fades out lone cells (beads) on its own.
+    const d = this.data;
+    for (let k = 0; k < g.wear.length; k++) {
+      d[k * 4] = tr[k] * 255;
+      d[k * 4 + 1] = rd[k] * 255;
       d[k * 4 + 2] = Math.min(255, g.crowd[k] * 50);
       d[k * 4 + 3] = 255;
     }

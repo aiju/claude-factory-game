@@ -8,6 +8,11 @@ line or two.
 Decisions taken where the docs were silent, departures from anything marked
 *suggested*, and tunables changed from the design doc's starting values.
 
+- **Smoother road edges** (Emily: roads looked "very Bresenham"). Drawing only; the sim still decides road and track per 1 m cell.
+  - The shader used to get an on/off value per cell, so edges stepped along diagonals and lone road cells showed as beads.
+  - It now gets a value that is continuous in wear but steps at each cell's level. It reads it with a bicubic (B-spline) lookup, nudged up to 0.45 m by noise so edges wander a little.
+  - The road edge is drawn crisply on the halfway contour, about a pixel wide at any zoom. The B-spline lookup alone fades lone cells.
+  - Next step, if wanted: road ribbons traced from the wear field (the road graph in `design.md`'s "Later"). (M4)
 - **Links** (`src/sim/links.ts`, numbers in `src/data/links.ts`). State is in `WorldState.links`; save version 5. (M4)
   - Sockets: about one every 2.5 m along a building's back and sides, 1.1 m up; never on the dock face. One link per socket.
   - The tool chooses the type: an arm if a pair of sockets facing each other is within 3 m, otherwise a conveyor (3–60 m). There is no type picker.

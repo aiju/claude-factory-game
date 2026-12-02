@@ -78,6 +78,30 @@ varying vec3 vWorldP;
 varying vec3 vKind;
 varying vec3 vOre;
 ${NOISE_GLSL}
+// Bicubic (B-spline) lookup from four bilinear taps: smooth contours from a
+// coarse field, where plain bilinear filtering leaves diamond-shaped steps.
+vec4 kBicubic(sampler2D tex, vec2 uv, float size) {
+  vec2 st = uv * size - 0.5;
+  vec2 i = floor(st);
+  vec2 f = st - i;
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+  vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+  vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+  vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+  vec2 w3 = f3 / 6.0;
+  vec2 s0 = w0 + w1;
+  vec2 s1 = w2 + w3;
+  vec2 c0 = (i - 0.5 + w1 / s0) / size;
+  vec2 c1 = (i + 1.5 + w3 / s1) / size;
+  vec4 a = texture2D(tex, vec2(c0.x, c0.y));
+  vec4 b = texture2D(tex, vec2(c1.x, c0.y));
+  vec4 c = texture2D(tex, vec2(c0.x, c1.y));
+  vec4 d = texture2D(tex, vec2(c1.x, c1.y));
+  float sx = s0.x / (s0.x + s1.x);
+  float sy = s0.y / (s0.y + s1.y);
+  return mix(mix(d, c, sx), mix(b, a, sx), sy);
+}
 // Cellular pattern: distance to the nearest and second-nearest point, and an id for the nearest.
 vec3 kCells(vec2 x) {
   vec2 n = floor(x);
@@ -113,11 +137,16 @@ vec3 kCells(vec2 x) {
   dirt *= 1.0 - 0.22 * smoothstep(0.8, 0.9, fine);
   // Traffic wears the grass away: first trampled, then a dirt track, then a
   // packed gravel road with a crisp edge.
-  vec4 wear = texture2D(uWear, vWorldP.xz / uWearSize);
+  // Sampled a little off true, so edges wander rather than run as clean curves.
+  vec2 warp = vec2(kNoise(p * 0.45 + 11.3), kNoise(p * 0.45 + 47.9)) - 0.5;
+  vec4 wear = kBicubic(uWear, (vWorldP.xz + warp * 0.9) / uWearSize, uWearSize);
   float trackM = smoothstep(0.3, 0.75, wear.r + (mid - 0.5) * 0.35 + (fine - 0.5) * 0.25);
   dirtM = max(dirtM, trackM * 0.9);
   vec3 col = mix(grass, mix(dirt, uTrack * (0.86 + 0.28 * mid) * (0.9 + 0.2 * grain), trackM * 0.6), dirtM);
-  float roadM = smoothstep(0.42, 0.58, wear.g + (mid - 0.5) * 0.12 + (grain - 0.5) * 0.05);
+  // A crisp edge on the half-way contour, about a pixel wide at any zoom.
+  float roadV = wear.g + (mid - 0.5) * 0.1 + (grain - 0.5) * 0.04;
+  float roadW = max(fwidth(roadV) * 0.75, 0.004);
+  float roadM = smoothstep(0.5 - roadW, 0.5 + roadW, roadV);
   vec3 road = uRoad * (0.9 + 0.18 * broad) * (0.8 + 0.4 * grain) * (0.94 + 0.12 * fine);
   // Ruts: darker where the wheels run, along the middle of the road.
   road *= 1.0 - 0.12 * smoothstep(0.85, 1.0, wear.g) * smoothstep(0.4, 0.7, fine);
