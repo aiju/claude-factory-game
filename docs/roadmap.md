@@ -100,7 +100,7 @@ Done when: a busy route visibly becomes a road within a few minutes and fades
 after its buildings are removed; a narrow gap between buildings visibly jams.
 
 ## M3.5 — Traffic that flows
-**Status:** done at the scale the game starts at; accepted on review. Six haulers: every encounter passes, no stall over 10 s, 46 parts against 50 for pass-through haulers. Follow-ups, neither blocking: signals at single-lane gaps, and fixed entry and exit curves at docks (both in `architecture.md`).
+**Status:** done at the scale the game starts at; accepted on review. Six haulers: every encounter passes, no stall over 10 s, 46 parts against 50 for pass-through haulers. Above about eight haulers a third or more of output is lost to haulers obstructing each other within a few metres of docks; the follow-up is a planner for shared spaces (dock zones, the hub forecourt, single-lane gaps), set out in `architecture.md`.
 
 Review of hauler movement after M3 and the move to solid, wheeled haulers.
 Driving alone is good: a single hauler never stalls. Meeting another hauler

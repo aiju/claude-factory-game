@@ -161,18 +161,47 @@ haulers deliver 92% of what haulers that pass through each other would; the
 remaining gap is inside measurement noise. Beyond that the small test yard
 saturates: output levels off near 50 parts however many haulers are added,
 because every phase of a job (cruising, the last 8 m into a dock, the first
-8 m out) slows as the yard fills. It levels off; it does not collapse. That
-plateau is the pressure the design wants, so it is accepted, and pass-through
-haulers are no longer the yardstick above about eight haulers.
+8 m out) slows as the yard fills. It levels off; it does not collapse. Some
+plateau is the pressure the design wants, but most of this one is avoidable:
+see the measurement below.
 
-**No general traffic planner (decided).** Reserving space and time for every
-hauler would be costly and would remove the jams the game is built around.
-Three cheap forms of coordination were tried against the plateau and none
-moved it beyond noise: parking away from the hub's front, having the
-dispatcher prefer haulers already out, and limiting how many haulers are sent
-to one dock at once. Do not add them.
+**Where the loss is (measured).** Letting haulers pass through each other
+only in one kind of place shows where solid haulers lose output. Parts in 10
+minutes:
 
-**One exception: single-lane gaps (decided, not built).** Where two haulers
+| | Solid | Pass-through on the road only | Pass-through within 8 m of docks only | Pass-through everywhere |
+|---|---|---|---|---|
+| M2 chain, 12 haulers | 46 | 54 | 76 | 68 |
+| M2 chain, 20 haulers | 52 | 40 | 76 | 80 |
+| 3 m gap, 30 haulers | 20 | 92 | 46 | 156 |
+
+In a yard, essentially all of the loss is haulers getting in each other's way
+within a few metres of docks; the open road costs nothing measurable. At a
+narrow gap it is the gap. So the loss sits in small shared spaces, which is
+a scheduling problem, and steering rules are the wrong tool for it. (The
+pass-through figures are an upper bound: two haulers cannot really use one
+lane at once.)
+
+**A planner for shared spaces (direction decided; design open).** Not for
+open ground, where the arc layer is enough. For each dock zone, the hub's
+forecourt and each single-lane gap: the space is a resource with a small set
+of fixed, drivable routes through it (in, stand, out), and a controller that
+admits haulers so those routes never conflict in time. Everyone else waits
+at a holding point outside. This subsumes the fixed dock curves below and
+the signals for gaps: they are the same mechanism.
+
+Three cheaper things were tried first and did not help, so do not repeat
+them: parking away from the hub's front, having the dispatcher prefer
+haulers already out, and capping how many haulers are *sent* to one dock.
+None of them schedules movement inside the zone, which is where the loss is.
+
+A general space-and-time planner for all movement (cooperative pathfinding
+with a reservation table) would also cover these cases without special
+zones. It is not chosen for now: the measurement says it would gain nothing
+on the open road, it needs haulers to keep to timed paths, and it is a much
+larger rewrite. Revisit if zone controllers leave a large gap.
+
+**Single-lane gaps: the first zone to build (decided, not built).** Where two haulers
 cannot pass, local rules cannot work: thirty haulers through a 3 m gap make
 20 parts against 156 for pass-through haulers. This is the job of the
 signals in the design doc:
