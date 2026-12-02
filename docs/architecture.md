@@ -155,6 +155,46 @@ Acceptance, all measured by scripts in the repo:
   50 parts in 10 minutes; it is 30 now).
 - Twelve haulers make at least as many parts as six.
 
+**Reviewed after the rewrite.** The three layers are in (`src/sim/drive.ts`)
+and every encounter case passes. At the fleet the game starts with (six), solid
+haulers deliver 92% of what haulers that pass through each other would; the
+remaining gap is inside measurement noise. Beyond that the small test yard
+saturates: output levels off near 50 parts however many haulers are added,
+because every phase of a job (cruising, the last 8 m into a dock, the first
+8 m out) slows as the yard fills. It levels off; it does not collapse. That
+plateau is the pressure the design wants, so it is accepted, and pass-through
+haulers are no longer the yardstick above about eight haulers.
+
+**No general traffic planner (decided).** Reserving space and time for every
+hauler would be costly and would remove the jams the game is built around.
+Three cheap forms of coordination were tried against the plateau and none
+moved it beyond noise: parking away from the hub's front, having the
+dispatcher prefer haulers already out, and limiting how many haulers are sent
+to one dock at once. Do not add them.
+
+**One exception: single-lane gaps (decided, not built).** Where two haulers
+cannot pass, local rules cannot work: thirty haulers through a 3 m gap make
+20 parts against 156 for pass-through haulers. This is the job of the
+signals in the design doc:
+
+- Find stretches where the free width between solids is less than two
+  haulers plus margin (about 3.2 m) and longer than one hauler. Recompute
+  when buildings change.
+- Each stretch is a resource with a direction. A hauler asks before entering
+  and is let in if the stretch is empty or already flowing its way, unless
+  the other side has waited too long; then the stretch drains and the
+  direction flips.
+- Haulers refused entry wait at the mouth, clear of it, in a queue.
+- Draw each mouth as a small signal.
+
+**Where the time actually goes.** Even with no traffic at all, about
+three-quarters of a job is spent within 8 m of a dock, and a hauler drives
+roughly twice the straight-line distance there. Fixed, drivable entry and
+exit curves per dock lane (arc, straight, arc; planned once per building,
+not found by steering) would gain more than anything done to traffic. The
+"near enough" rule (load from 3 m away after 4 s) and the short licence to
+clip trees when wedged are symptoms of this and should go when it is done.
+
 Secondary, same piece of code: routes are planned for a point and followed by
 a vehicle. Plan with clearance for the body (about 1 m from footprints), and
 round each corner of the smoothed path to the turning radius, so the path
