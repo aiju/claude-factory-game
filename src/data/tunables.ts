@@ -46,6 +46,8 @@ export const NAV = {
   sceneryClearance: 0.7,
   /** A hauler's centre never comes closer than this to a building's footprint, metres. */
   solidPad: 0.6,
+  /** Extra path cost per metre through a corridor one cell wide (too tight to really drive). */
+  pinchCost: 20,
   /** Extra path cost per metre across other buildings' dock aprons. */
   apronCost: 2,
   /** Extra path cost per metre across the hub's parking rows. */
@@ -157,8 +159,8 @@ export const DRIVE = {
   solidMargin: 0.1,
   haulerMargin: 0.15,
   /** A hauler that has right of way is avoided with this much more room, and this many seconds' slack. */
-  priorityMargin: 0.35,
-  prioritySlack: 0.7,
+  priorityMargin: 0.2,
+  prioritySlack: 0.4,
   /** Held up only by moving traffic: wait this long before backing up, seconds. */
   waitForTraffic: 3,
   /** Look ahead along the path for the point to steer for, metres. */
@@ -177,16 +179,22 @@ export const DRIVE = {
   /** Within 3 m of a dock spot this long without getting there: plan a fresh
    *  approach; this long: stop wherever it is if within nearEnough metres. */
   reapproachAfter: 5,
-  nearEnoughAfter: 10,
-  nearEnough: 2.2,
+  nearEnoughAfter: 4,
+  nearEnough: 3,
   /** Backing onto a dock or bay taking longer than this, drive on forwards instead, seconds. */
   maxReverseLeg: 8,
   /** Score penalty per metre of an arc driven backwards. */
   reverseCost: 1,
+  /** A hauler pulling away from a dock has right of way for this long, seconds,
+   *  or until this far from it, metres. */
+  departFor: 8,
+  departWithin: 7,
   /** Giving way: arcs are also judged at this fraction of the current speed,
    *  and slowing down for someone costs this much in the arc score (metres). */
   yieldSpeed: 0.35,
   yieldCost: 0.4,
+  /** Backed up as long as it should and still walled in ahead: back up this much more at a time, seconds. */
+  wallBackUp: 1,
   /** Stuck this long, a hauler may clip trees, rocks or cliffs for a short escape, seconds. */
   wedgedAfter: 2,
   /** No headway along the path for this long (a three-point turn going round in circles): turn on the spot, seconds. */
@@ -194,7 +202,7 @@ export const DRIVE = {
   /** Boxed in this long, turn on the spot if there is room, seconds. */
   pivotAfter: 1,
   /** Stopped this long with other haulers about: squeeze past (last resort), seconds. */
-  squeezeAfter: 10,
+  squeezeAfter: 6,
   squeeze: 2,
   /** A hauler standing still this long is an obstacle to route planning, seconds. */
   standAfter: 1,

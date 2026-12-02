@@ -101,6 +101,10 @@ export interface Hauler {
   /** Least remaining path length so far, and the tick it was reached (manoeuvre loops). */
   bestLeft: number;
   bestLeftT: number;
+  /** Tick and place it last finished loading or unloading (pulling away from a dock goes first). */
+  leftAt: number;
+  leftX: number;
+  leftZ: number;
 }
 
 export interface Job {

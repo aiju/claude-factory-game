@@ -39,6 +39,30 @@ function roadCells(sim: Sim) {
   return n;
 }
 
+/** Road cells within 3 m of any link's route (on the ground beneath it). */
+function roadUnderLinks(sim: Sim) {
+  const g = sim.state.ground;
+  const near = (x: number, z: number) =>
+    sim.state.links.some((l) => {
+      for (let k = 3; k < l.path.length; k += 3) {
+        const ax = l.path[k - 3];
+        const az = l.path[k - 1];
+        const dx = l.path[k] - ax;
+        const dz = l.path[k + 2] - az;
+        const len2 = dx * dx + dz * dz;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2)) : 0;
+        if (Math.hypot(ax + dx * t - x, az + dz * t - z) < 3) return true;
+      }
+      return false;
+    });
+  let n = 0;
+  for (let k = 0; k < g.level.length; k++) {
+    if (g.level[k] !== 2) continue;
+    if (near((k % g.size) + 0.5, Math.floor(k / g.size) + 0.5)) n++;
+  }
+  return n;
+}
+
 describe('M4: links', () => {
   it('a conveyor feeds a smelter, and the smelter stops asking haulers for ore', () => {
     const sim = createSim();
@@ -187,6 +211,7 @@ describe('M4: links', () => {
       [ids.sm1, ids.fab],
       [ids.sm2, ids.fab],
     ]) must(sim, { type: 'link', from, to });
+    const underBefore = roadUnderLinks(sim);
     run(sim, 30 * 60 * 10);
     let busyAfter = 0;
     for (let t = 0; t < 30 * 60; t++) {
@@ -194,10 +219,10 @@ describe('M4: links', () => {
       busyAfter += sim.state.haulers.filter((h) => h.job !== null).length;
     }
     expect(roadBefore).toBeGreaterThan(50);
-    // What stays road is the fabricator-to-hub run, which haulers still drive
-    // with parts. (Since M5 the chain plus four conveyors also slightly
-    // outdraws the hub's power, so it runs a little slower.)
-    expect(roadCells(sim)).toBeLessThan(roadBefore * 0.5);
+    // The road beneath the conveyors fades. (Elsewhere haulers still drive
+    // parts to the hub, so road stays there.)
+    expect(underBefore).toBeGreaterThan(20);
+    expect(roadUnderLinks(sim)).toBeLessThan(underBefore * 0.25);
     expect(busyAfter).toBeLessThan(busyBefore * 0.5);
     expect(hubOf(sim).store!.part!.n).toBeGreaterThan(30);
     expect(HAULER.capacity).toBeGreaterThan(0);

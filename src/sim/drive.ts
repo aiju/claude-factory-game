@@ -185,6 +185,8 @@ export interface Seen {
   loaded: boolean;
   /** Between walls: has right of way over anyone outside. */
   narrow: boolean;
+  /** Just pulled away from a dock, and still near it: has right of way. */
+  departing: boolean;
   squeezing: boolean;
 }
 
@@ -222,6 +224,10 @@ export function buildTraffic(sim: Sim): Traffic {
       standing: working || h.still >= standTicks,
       loaded: h.cargo !== null,
       narrow: !working && h.speed > 0.05 && inNarrow(sim, h),
+      departing:
+        !working &&
+        sim.state.tick - h.leftAt < DRIVE.departFor * TICK_RATE &&
+        Math.hypot(h.x - h.leftX, h.z - h.leftZ) < DRIVE.departWithin,
       squeezing: h.squeeze > 0,
     });
     const key = Math.floor(h.x / TCELL) * 1024 + Math.floor(h.z / TCELL);
@@ -247,6 +253,7 @@ export function* near(tr: Traffic, x: number, z: number, r: number): Generator<S
 
 /** Does `a` have right of way over `b`? In a narrow place first, then loaded, then the lower number. */
 function hasPriority(a: Seen, b: Seen): boolean {
+  if (a.departing !== b.departing) return a.departing;
   if (a.narrow !== b.narrow) return a.narrow;
   if (a.loaded !== b.loaded) return a.loaded;
   return a.id < b.id;
@@ -656,7 +663,13 @@ export function drive(sim: Sim, h: Hauler, tr: Traffic): DriveResult {
       const done =
         (h.manT >= DRIVE.minReverse * TICK_RATE && fwd !== null && fwd.free >= 1.2 && (facing || room)) ||
         h.manT >= DRIVE.maxReverse * TICK_RATE;
-      choice = done || !rev ? fwd : rev;
+      // Backed up as long as it should, but a wall still in the way forwards
+      // (not traffic, which will move): keep backing up rather than freeze.
+      const walled = done && !fwd && rev && !bestArc(sim, h, { ...ob, fixed: [], movers: [], contact: [], touching: [], touchDepth: [] }, 1, px, pz, maxS, vRef, false, [kPursuit]);
+      if (walled) {
+        h.manT = Math.round((DRIVE.maxReverse - DRIVE.wallBackUp) * TICK_RATE);
+        choice = rev;
+      } else choice = done || !rev ? fwd : rev;
     } else if (fwd && !(behind && rev && rev.score < fwd.score - 0.5)) {
       choice = fwd;
     } else if (rev && (stuck || behind)) {
@@ -752,7 +765,7 @@ export function drive(sim: Sim, h: Hauler, tr: Traffic): DriveResult {
   h.z += fz * step * dir;
   h.odo += step;
   addWear(g, h.x, h.z, step);
-  if (h.squeeze > 0) h.squeeze--;
+  if (h.squeeze > 0) endSqueeze(h, tr);
   return 'driving';
 }
 
@@ -768,10 +781,23 @@ function canTurnTo(sim: Sim, h: Hauler, ob: Obstacles, heading: number): boolean
   return true;
 }
 
+/** Count a squeeze down, but stay ghosted while still overlapping another hauler. */
+function endSqueeze(h: Hauler, tr: Traffic) {
+  if (h.squeeze > 1) {
+    h.squeeze--;
+    return;
+  }
+  const mine = makeBox(h.x, h.z, h.heading, DRIVE.halfWidth, DRIVE.halfLength, tmpBox);
+  for (const o of near(tr, h.x, h.z, 2.5)) {
+    if (o.id !== h.id && boxesOverlap(mine, makeBox(o.x, o.z, o.heading, DRIVE.halfWidth, DRIVE.halfLength))) return;
+  }
+  h.squeeze = 0;
+}
+
 /** Stopped a long time with other haulers about: drive through them, briefly. */
 function lastResort(h: Hauler, tr: Traffic) {
   if (h.squeeze > 0) {
-    h.squeeze--;
+    endSqueeze(h, tr);
     return;
   }
   if (h.still < DRIVE.squeezeAfter * TICK_RATE) return;

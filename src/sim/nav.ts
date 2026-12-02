@@ -400,7 +400,32 @@ const DIRS: [number, number, number][] = [
 /** Grid A*. Returns the cell list from start to goal, or null. */
 /** Cost of a metre through cell k: ground speed and crowding, plus slope. */
 function cellCost(nav: NavGrid, g: Ground | null, k: number): number {
-  return (g ? cellTravelCost(g, k) : 1) + nav.cost[k] - 1;
+  return (g ? cellTravelCost(g, k) : 1) + nav.cost[k] - 1 + (pinches(nav)[k] ? NAV.pinchCost : 0);
+}
+
+/**
+ * Free cells with blocked cells on both sides (left and right, or above and
+ * below): corridors one cell wide. A hauler can't really drive through one,
+ * so routes avoid them where there is another way. (Not diagonal pinches:
+ * those are corners passing each other, and usually drivable.)
+ * Recomputed when the grid changes.
+ */
+const pinchCache = new WeakMap<NavGrid, { version: number; mask: Uint8Array }>();
+function pinches(nav: NavGrid): Uint8Array {
+  const c = pinchCache.get(nav);
+  if (c && c.version === nav.version) return c.mask;
+  const n = nav.size;
+  const mask = c?.mask ?? new Uint8Array(n * n);
+  mask.fill(0);
+  for (let j = 1; j < n - 1; j++) {
+    for (let i = 1; i < n - 1; i++) {
+      if (blocked(nav, i, j)) continue;
+      const b = (di: number, dj: number) => blocked(nav, i + di, j + dj);
+      if ((b(-1, 0) && b(1, 0)) || (b(0, -1) && b(0, 1))) mask[j * n + i] = 1;
+    }
+  }
+  pinchCache.set(nav, { version: nav.version, mask });
+  return mask;
 }
 
 export function astar(nav: NavGrid, si: number, sj: number, gi: number, gj: number, ground: Ground | null = null, avoidStanding = false): number[] | null {

@@ -16,7 +16,7 @@ import { createTerrain, heightAt, type Terrain } from './terrain';
 import type { Building, Hauler, Job, Link } from './types';
 import { ITEM_IDS } from '../data/items';
 
-export const STATE_VERSION = 6;
+export const STATE_VERSION = 7;
 
 export interface WorldState {
   version: number;

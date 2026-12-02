@@ -4,13 +4,13 @@
 import { BUILDINGS } from '../data/buildings';
 import type { ItemId } from '../data/items';
 import { RECIPES } from '../data/recipes';
-import { DISPATCH, DRIVE, HAULER, PARKING, TICK_RATE } from '../data/tunables';
+import { DISPATCH, DRIVE, HAULER, NAV, PARKING, TICK_RATE } from '../data/tunables';
 import { dockLanes, dockPoint } from './build';
 import type { CommandResult } from './commands';
 import { angleDiff, toWorld } from './geom';
 import { buildTraffic, drive, forward, stampStanding, standingAhead } from './drive';
 import { linkDrawn, linkFed } from './links';
-import { blockedAt, findPath, lineClear, roundCorners } from './nav';
+import { blockedAt, findPath, lineClear, roundCorners, type NavGrid } from './nav';
 import { pruneOutputs } from './prod';
 import type { Building, Hauler, Job, Slot } from './types';
 import type { Sim } from './world';
@@ -78,6 +78,9 @@ export function addHaulers(sim: Sim, n: number): CommandResult {
       curv: 0,
       replanAt: -1e9,
       nearT: 0,
+      leftAt: -1e9,
+      leftX: 0,
+      leftZ: 0,
       bestLeft: 1e9,
       bestLeftT: 0,
     });
@@ -152,11 +155,12 @@ function loopPath(sim: Sim, h: Hauler, tx: number, tz: number): number[] | null 
     const bz = az + rz * R;
     // Swinging away from the way: carry on round until facing back.
     const pts = side === Math.sign(off) ? [ax, az, bx, bz] : [ax, az, bx + rx * R, bz + rz * R, bx + rx * R - fx * R, bz + rz * R - fz * R];
+    // Room for the body all the way round, and not through the hub's parking.
     let ok = true;
     let px = h.x;
     let pz = h.z;
     for (let k = 0; k < pts.length && ok; k += 2) {
-      ok = lineClear(nav, px, pz, pts[k], pts[k + 1], 0.3);
+      ok = lineClear(nav, px, pz, pts[k], pts[k + 1], 0.8) && !crossesParking(nav, px, pz, pts[k], pts[k + 1]);
       px = pts[k];
       pz = pts[k + 1];
     }
@@ -166,6 +170,18 @@ function loopPath(sim: Sim, h: Hauler, tx: number, tz: number): number[] | null 
     return roundCorners(nav, h.x, h.z, [...pts, ...p]);
   }
   return null;
+}
+
+/** Does a straight line run over the hub's parking rows (cells costed for parking)? */
+function crossesParking(nav: NavGrid, ax: number, az: number, bx: number, bz: number): boolean {
+  const n = nav.size;
+  const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+  for (let q = 0; q <= steps; q++) {
+    const i = Math.floor(ax + ((bx - ax) * q) / steps);
+    const j = Math.floor(az + ((bz - az) * q) / steps);
+    if (i >= 0 && j >= 0 && i < n && j < n && nav.cost[j * n + i] >= 1 + NAV.parkingCost) return true;
+  }
+  return false;
 }
 
 /** The dock spot fewest other haulers are heading for (ties: the first). */
@@ -194,9 +210,14 @@ function pickLane(sim: Sim, h: Hauler, b: Building): [number, number] {
   return pts[best];
 }
 
-function routeToDock(sim: Sim, h: Hauler, b: Building): boolean {
+/**
+ * Route to a building's dock. `next`: where the hauler goes afterwards, if
+ * known (picking up: the delivery); otherwise it is taken to head back the
+ * way it came.
+ */
+function routeToDock(sim: Sim, h: Hauler, b: Building, next?: [number, number]): boolean {
   const [x, z] = pickLane(sim, h, b);
-  if (b.type !== 'hub' && setAlongsidePath(sim, h, b, x, z)) return true;
+  if (setAlongsidePath(sim, h, b, x, z, next ?? [h.x, h.z])) return true;
   return setPath(sim, h, x, z);
 }
 
@@ -205,7 +226,7 @@ function routeToDock(sim: Sim, h: Hauler, b: Building): boolean {
  * stretch runs parallel to the building's front, so it can drive off forwards
  * afterwards. From whichever side is nearer; false if neither has room.
  */
-function setAlongsidePath(sim: Sim, h: Hauler, b: Building, x: number, z: number): boolean {
+function setAlongsidePath(sim: Sim, h: Hauler, b: Building, x: number, z: number, next: [number, number]): boolean {
   const nav = sim.d.nav;
   const ax = Math.cos(b.rot);
   const az = -Math.sin(b.rot);
@@ -213,8 +234,8 @@ function setAlongsidePath(sim: Sim, h: Hauler, b: Building, x: number, z: number
   const run = DOCK_RUN_IN;
   // Start the run-in a little out from the wall, so it merges in gently.
   const out = 0;
-  // Whichever side gets there for the least distance and turning: coming in
-  // the wrong way round means a sharp turn onto the run-in.
+  // Whichever side costs least: distance, the turn onto the run-in, and the
+  // turn on leaving (it drives off forwards, the way the run-in points).
   let best: number[] | null = null;
   let bestCost = Infinity;
   for (const side of [1, -1]) {
@@ -233,8 +254,10 @@ function setAlongsidePath(sim: Sim, h: Hauler, b: Building, x: number, z: number
         pz = p[k + 1];
       }
     }
-    const turn = Math.abs(angleDiff(Math.atan2(x - ex, z - ez), Math.atan2(ex - px, ez - pz)));
-    const cost = len + turn * HAULER.minTurnRadius * 2;
+    const runDir = Math.atan2(x - ex, z - ez);
+    const turn = Math.abs(angleDiff(runDir, Math.atan2(ex - px, ez - pz)));
+    const exit = Math.hypot(next[0] - x, next[1] - z) > 3 ? Math.abs(angleDiff(Math.atan2(next[0] - x, next[1] - z), runDir)) : 0;
+    const cost = len + (turn + exit) * HAULER.minTurnRadius * 2;
     if (cost < bestCost) {
       bestCost = cost;
       best = p;
@@ -249,6 +272,12 @@ function setAlongsidePath(sim: Sim, h: Hauler, b: Building, x: number, z: number
   h.nearT = 0;
   h.bestLeft = 1e9;
   return true;
+}
+
+/** Where a job's delivery is, for choosing which way to pull up at its pickup. */
+function nextFor(sim: Sim, job: Job): [number, number] | undefined {
+  const to = sim.d.byId.get(job.to);
+  return to ? dockPoint(to, 0) : undefined;
 }
 
 /** Length of the straight run-in alongside a dock, metres. */
@@ -385,7 +414,7 @@ export function repathBlocked(sim: Sim) {
     if (h.mode === 'home') goHome(sim, h);
     else if (job && (h.mode === 'pickup' || h.mode === 'drop')) {
       const target = sim.d.byId.get(h.mode === 'pickup' ? job.from : job.to);
-      if (!target || !routeToDock(sim, h, target)) {
+      if (!target || !routeToDock(sim, h, target, h.mode === 'pickup' ? nextFor(sim, job) : undefined)) {
         if (h.mode === 'pickup') {
           releaseJob(sim, job);
           endJob(sim, job);
@@ -423,7 +452,7 @@ function dist(ax: number, az: number, bx: number, bz: number) {
 function assign(sim: Sim, h: Hauler, from: Building, to: Building, item: ItemId, n: number): boolean {
   const job: Job = { id: sim.state.nextId++, hauler: h.id, item, n, from: from.id, to: to.id, loaded: false, created: sim.state.tick };
   const wasParked = h.mode === 'idle';
-  if (!routeToDock(sim, h, from)) {
+  if (!routeToDock(sim, h, from, dockPoint(to, 0))) {
     sim.state.nextId--; // nothing happened
     return false;
   }
@@ -543,7 +572,7 @@ function replan(sim: Sim, h: Hauler) {
   if (h.mode === 'home') goHome(sim, h);
   else if (job && (h.mode === 'pickup' || h.mode === 'drop')) {
     const b = sim.d.byId.get(h.mode === 'pickup' ? job.from : job.to);
-    if (b) routeToDock(sim, h, b);
+    if (b) routeToDock(sim, h, b, h.mode === 'pickup' ? nextFor(sim, job) : undefined);
   } else if (n >= 2) setPath(sim, h, h.path[n - 2], h.path[n - 1]);
   // Keep whatever it was in the middle of (a stop before changing direction).
   h.mdir = mdir;
@@ -634,6 +663,10 @@ export function tickHaulers(sim: Sim) {
       case 'unloading': {
         h.speed = 0;
         if (--h.timer > 0) break;
+        // Pulling away from a dock: it goes first for a little while (drive.ts).
+        h.leftAt = sim.state.tick;
+        h.leftX = h.x;
+        h.leftZ = h.z;
         const job = jobById(sim, h.job);
         if (!job) goHome(sim, h);
         else if (h.mode === 'loading') finishLoading(sim, h, job);

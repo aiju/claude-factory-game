@@ -8,6 +8,23 @@ line or two.
 Decisions taken where the docs were silent, departures from anything marked
 *suggested*, and tunables changed from the design doc's starting values.
 
+- **Traffic, second pass** (Emily: back to M3.5 after M5). Measured first:
+  - Ghost check: letting haulers drive through each other gives 53 parts, so driving and docking alone are fine. The cost is all interaction.
+  - Timing each dock visit showed the last 8 m into a smelter or extractor dock took 7.3 s, against 3 s for ghosts. A second hauler waited for the first to clear the single lane.
+
+  Changes:
+  - **Two lanes at building docks**: at the kerb, and beside it 1.7 m further out (double parked). Both pull away forwards. (M3.5)
+  - **The hub is drive-through**: three rows parallel to its front, 3.8, 5.6 and 7.4 m out, clear of the parking row. They replace the five nose-in lanes, so no more backing out of the hub. (M3.5)
+  - **Choosing which end to enter a dock** now also counts the turn on leaving. For a pickup that is towards the delivery; otherwise back the way it came. Neutral within noise; kept because it is what a driver would do. (M3.5)
+  - **Give-way margins**: right-of-way margin 0.35 → 0.2 m, time slack 0.7 → 0.4 s. Swept; about +4 parts. (M3.5)
+  - **Near enough**: a dock is reached within 3 m after 4 s close to it (was 2.2 m after 10 s). This cuts the long circling cases. (M3.5)
+  - **A hauler pulling away from a dock has right of way** for 8 s or 7 m. Neutral within noise; kept as the rule a person would expect. Save version 7. (M3.5)
+  - **Bug fixes found on the way:**
+    - A hauler that had backed up for its full 3 s with a wall still ahead froze forever. Now it backs up another second.
+    - Forward loops could swing through the hub's parking row and fail, so a lone hauler circled there for a minute. Loops now need 0.8 m of room and avoid the parking row.
+    - Corridors one cell wide (blocked left and right) now cost 20 per metre in route planning; diagonal ones don't, since the M2 chain's docks rely on them.
+    - A squeeze now only ends once the hauler no longer overlaps anyone.
+    - Squeezing starts after 6 s stopped with others about (was 10 s).
 - **Power** (`src/sim/power.ts`; numbers in `src/data/buildings.ts`, `src/data/links.ts` and `POWER` in tunables). Save version 6. (M5)
   - Wiring: two buildings are wired if their footprints are within 12 m of each other. A pylon reaches 12 m to a building and 30 m to another pylon. Networks are union-find over that graph, rebuilt when anything is placed or removed. The wires drawn are the shortest set that joins each network (a minimum spanning forest), from a small insulator post on each building.
   - Supply: the hub gives 30 all the time, and a generator gives 20 while burning (1 coal per 10 s).
@@ -133,12 +150,22 @@ with so work is not blocked.
   - the route can't be bent by hand yet;
   - the logistics overlay is 1 px lines, like the traffic overlay's routes, and may be too faint.
 - **Should conveyors pass over buildings?** At the moment they route round them. Over the top would need tall supports or high tiers. (M4)
-- **M3.5 acceptance: movement passes, throughput doesn't.** The M2 chain is chaotic: the same run with initial headings nudged by a thousandth of a radian gives anywhere from 16 to 44 parts. So these numbers are means over 8 runs (4 for twelve haulers), not single runs.
-  - `npm run encounters`: all 12 cases arrive with no squeezes, all within 1.5× of driving alone (three against three 1.8×, limit 2×). Met.
-  - Six haulers on the M2 chain: 33 parts in 10 minutes (target about 50; 30 before M3.5); stopped 11% (target < 5%); shunting 13% (target < 8%); worst stall 12 s (target ≤ 10 s). Not met.
-  - Twelve haulers make 32 parts against 33 for six: about level, where before it was fewer. Their worst stall is up to 71 s, in one run, around the hub.
-  - Where the time goes: a lone hauler is at speed two thirds of the time and barely shunts. With six, the stops and shunts are near docks. About half are leaving one: kerbside docks put the hauler parallel to the building, the next destination is often behind it, and with others about there is rarely room to loop round. The four production docks of the M2 chain are within about 15 m of each other.
-  - I think the remaining gap is mostly dock layout rather than driving rules. Candidates for a design call: docks with two lanes, or a drive-through lane with room to pull out; queueing at a holding point (architecture doc, layer 1; not done yet); or accepting that busy docks are what links (M4) are for.
+- **M3.5 acceptance: closer, not all met.** The M2 chain is chaotic: nudging the starting headings by a thousandth of a radian swings one run by ±10 parts. So these are means over 16 runs (8 for twelve haulers).
+  - `npm run encounters`: all 12 cases arrive with no squeezes, all within 1.5× of driving alone (three against three 1.2×). Met.
+  - Six haulers on the M2 chain:
+
+    | | now | first pass | target |
+    |---|---|---|---|
+    | parts in 10 min | 42 | 33 | about 50 |
+    | stopped | 7.6% | 11% | < 5% |
+    | shunting | 10.5% | 13% | < 8% |
+    | worst stall | 9 s | 12 s | ≤ 10 s |
+
+    So the stall target is met; stopped, shunting and output are not yet.
+  - Twelve haulers make 46 parts against 42 for six. Met.
+  - With the same driving but haulers passing through each other, six make about 53 with 2% stopped and 8% shunting. What's left is the cost of being solid, mostly around docks.
+  - The latest changes, from measuring where that time goes, are under "Traffic, second pass" above.
+  - What I would try next: a holding point beside each dock for a hauler whose lane is taken (architecture doc, layer 1); one-way flow around the hub; and giving the M2 chain's tight smelter–extractor cluster a look as a layout. Two of its docks are within a few metres of each other.
 
 - **Docks are now the bottleneck**, and adding haulers makes it worse. That is arguably the game working: a busy dock is what links are for (M4). But the cheapest improvement would be docking the way trucks do: reversing onto the dock, so they leave forwards without a three-point turn in front of the queue. (M2.5)
 - **Docks and turning**: haulers arrive at a dock facing the building and mostly have to back out. Real yards have trucks reverse onto the dock instead, which would read well and save a shunt on the way out. Worth doing? (M2.5)

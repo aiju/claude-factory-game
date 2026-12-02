@@ -32,22 +32,26 @@ export function buildingDock(b: Building): OBB | null {
 export function dockLanes(b: Building): number {
   const def = BUILDINGS[b.type];
   if (!def.dock) return 1;
-  if (b.type === 'hub') return 5;
-  // Building docks: haulers pull up alongside, one at a time.
-  return 1;
+  if (b.type === 'hub') return HUB_LANES.length;
+  // Building docks: haulers pull up alongside, at the kerb or beside the one
+  // there (double parked), so two can work at once and both drive off forwards.
+  return DOCK_LANES;
 }
 
-/** Where a hauler stops to load or unload. `slot` spreads several haulers across a wide dock. */
+/** The hub's lanes: rows parallel to its front, this far out from it, clear of the parking row. Driven through, like a kerb. */
+const HUB_LANES = [3.8, 5.6, 7.4];
+
+/** Lanes at a building's dock, and how far apart (outwards from the kerb), metres. */
+const DOCK_LANES = 2;
+const LANE_GAP = 1.7;
+
+/** Where a hauler stops to load or unload. `slot` picks one of the dock's lanes. */
 export function dockPoint(b: Building, slot = 0): [number, number] {
   const def = BUILDINGS[b.type];
   if (!def.dock) return [b.x, b.z];
-  if (b.type === 'hub') {
-    const lanes = [0, -2.2, 2.2, -4.4, 4.4];
-    return toWorld(b.x, b.z, b.rot, lanes[slot % lanes.length], def.d / 2 + 4.6);
-  }
-  const n = dockLanes(b);
-  const lanes = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * 1.8);
-  return toWorld(b.x, b.z, b.rot, lanes[slot % lanes.length], def.d / 2 + def.dock.d * 0.55);
+  if (b.type === 'hub') return toWorld(b.x, b.z, b.rot, 0, def.d / 2 + HUB_LANES[slot % HUB_LANES.length]);
+  const lane = slot % dockLanes(b);
+  return toWorld(b.x, b.z, b.rot, 0, def.d / 2 + def.dock.d * 0.55 + lane * LANE_GAP);
 }
 
 // ---------------------------------------------------------------------------
