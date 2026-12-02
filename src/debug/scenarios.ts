@@ -55,6 +55,18 @@ export const SCENARIOS: Record<string, () => Command[]> = {
     { type: 'place', building: 'fabricator', x: 128, z: 112, rot: 180 * D },
     { type: 'debugStock', item: 'ore', n: 400 },
   ],
+  /**
+   * M3.6: the M2 chain laid out with room, each dock facing open ground, and
+   * pylons to carry power that far. The hub is then what limits it.
+   */
+  'm36-roomy': () => [
+    { type: 'place', building: 'extractor', x: 149, z: 102, rot: -90 * D },
+    { type: 'place', building: 'extractor', x: 155, z: 107, rot: 0 },
+    { type: 'place', building: 'smelter', x: 134, z: 100, rot: 0 },
+    { type: 'place', building: 'smelter', x: 160, z: 124, rot: -90 * D },
+    { type: 'place', building: 'fabricator', x: 112, z: 116, rot: 90 * D },
+    ...([[137, 116], [141, 96], [152, 97], [163, 113], [120, 123]] as const).map(([x, z]): Command => ({ type: 'place', building: 'pylon', x, z, rot: 0 })),
+  ],
   /** M3.6: two smelters in open ground fed from the hub's stock: a dock with room for its zone. */
   'm36-open': () => [
     { type: 'place', building: 'smelter', x: 147, z: 140, rot: 0 },

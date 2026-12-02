@@ -183,8 +183,8 @@ pass-through figures are an upper bound: two haulers cannot really use one
 lane at once.)
 
 **A planner for shared spaces (decided).** Not for open ground, where the
-arc layer is enough. Dock zones, the hub's forecourt and single-lane gaps
-each get a zone controller: see "Zone controllers" below. Three cheaper
+arc layer is enough. The hub's forecourt and single-lane gaps each get a
+zone controller (ordinary docks do not): see "Zone controllers" below. Three cheaper
 things were tried first and did not help, so do not repeat them: parking away
 from the hub's front, having the dispatcher prefer haulers already out, and
 capping how many haulers are *sent* to one dock. None schedules movement
@@ -240,21 +240,15 @@ is not. Zone ground costs enough in route planning that nothing passes
 through a zone it is not visiting. Inside, haulers follow the track and only
 watch for actual contact.
 
-**The three kinds of zone:**
+**Where zones go (revised after the first build).** Two kinds, not three.
 
-- **Dock zone**, one per building with a dock. Two tracks parallel to the
-  building's front, at the kerb and one lane out, each with one stand in
-  front of the trays; gates at both ends of a straight run-in (what
-  `setAlongsidePath` finds per trip today, fixed once). If a neighbour
-  blocks one end, the zone is a dead end: one track, driven in forwards and
-  backed out, one hauler at a time. Packing buildings tightly therefore
-  costs dock throughput, which is a fair trade for the player to see.
-- **Hub forecourt.** The same, with the hub's three rows as tracks and two
-  stands in series on each. Parking leaves the forecourt: bays go down the
-  hub's sides and behind it, and each of those rows is its own small
-  dead-end zone, so a hauler reversing into a bay never crosses the rows.
-  (Today's longest stalls, 10 to 40 s, are haulers trying to reverse into
-  the bays down the hub's side; fixed tracks into each bay should end them.)
+- **Hub forecourt.** The hub's three rows as tracks, two stands in series on
+  each. This is the bottleneck in every layout where docks have room: with
+  twelve haulers, letting them pass through each other at the hub alone
+  recovers 261 of a possible 281 crafts in the open scene, and 70 of 78
+  parts in a roomy chain. Parking must not share ground with the tracks
+  (today a hauler turning into a front bay does it on the first row); where
+  the bays go instead is to be settled by measurement.
 - **Gap**, found from the nav grid whenever buildings change: a stretch
   where the free width is under two haulers plus margin (about 3.2 m) and
   which has exactly two mouths. One track down the middle, no stands, gates
@@ -262,40 +256,60 @@ watch for actual contact.
   other number of mouths admits one hauler at a time. Routes that cross a
   gap are split into: to the queue, through on the track, onwards.
 
+**No zones at ordinary building docks (decided; the first design was
+wrong).** It assumed every dock has room for its own tracks, gates and
+queues. Where docks have that room there is almost nothing to gain (190
+against 197 with zones on; at most a few parts by pass-through). Where
+haulers do obstruct each other, in a courtyard shared by several docks, the
+zones overlap and lock. Ordinary docks keep the kerbside docking from M3.5.
+The dock-zone code stays switched off and should be deleted once the hub
+zone no longer needs it for reference.
+
+**Shared courtyards are a layout matter, not a traffic one.** A courtyard
+about 15 m across serving four docks levels off near 50 parts however it is
+managed: capping how many haulers work in it at once (three to eight) made
+no consistent difference, as capping per dock had not. Nothing is refused
+and no controller is added. What the game owes the player is to make it
+visible: see "Cramped docks" in `design.md`. Note that power's 12 m reach
+pulls buildings together, and pylons are what let the player spread out.
+
 **State.** What a hauler is doing in a zone (which zone, track, direction,
 how far, or its place in a queue) is stored on the hauler; controllers are
 rebuilt from that on load. Zones themselves are derived from buildings and
 the nav grid.
 
-**Build order.** Dock zones and the hub first: that is where the yard loses
-its output. Gaps second: same controller, plus detection and route
-splitting. Draw nothing new yet; markings and signals are a later visual
-pass.
+**Build order.** The hub forecourt, then gaps. Draw nothing new yet;
+markings and signals are a later visual pass.
 
-**Acceptance** (`npm run traffic`; add queued time to its report, and do not
-count queueing as stalling):
+**Acceptance** (`npm run traffic`, ten minutes; queueing is not stalling).
+Targets sit about halfway between today and what passing through at the hub
+alone gives, because two real haulers cannot share a stand:
 
-| M2 chain, 10 minutes | Now | Target | Pass-through near docks (upper bound) |
+| | Now | Target | Pass-through at the hub only |
 |---|---|---|---|
-| 6 haulers | 46 parts | no fewer | 50 |
-| 12 haulers | 46 | at least 62 | 76 |
-| 20 haulers | 52 | at least 65 | 76 |
+| `m36-open`, 12 haulers (crafts) | 201 | at least 230 | 261 |
+| `m36-roomy`, 12 haulers (parts) | 52 | at least 60 | 70 |
+| `m36-roomy`, 20 haulers (parts) | 54 | at least 64 | 76 |
+| `m2` (the cramped chain), 6 / 12 / 20 | 46 / 46 / 52 | no fewer | — |
 
-- No hauler stalled (stopped, not queued, not working) for over 10 s at any
-  of those sizes, and no squeezes.
+- No hauler stalled (stopped, not queued, not working) for over 10 s, and no
+  squeezes, in any of those.
 - The encounter tests still pass.
 - Then, with gaps: thirty haulers through the 3 m gap make at least 60 parts
   (20 now).
-- `npm run traffic -- m2 12 --pass=docks` (or `road`, `all`) reproduces the
-  upper bounds, by letting haulers pass through each other in those places.
+- Report how often one hub track can take a hauler. If the hub is short of
+  capacity rather than badly ordered, say so; more stands is then the fix.
 
-**Untested assumptions, to check by measurement rather than take on
-trust:** that a flipping direction beats a fixed one-way zone (a fixed one
-is simpler and was slower before controllers existed; try both); that
-queues placed one lane out do not obstruct the gate; that the "near enough"
-rule and the licence to clip trees can be deleted once tracks exist. If the
-targets are missed, report which of these failed rather than adding
+**Assumptions still to test, on the hub zone:** that a flipping direction
+beats a fixed one-way zone; that queues one lane out do not obstruct the
+gate; that the "near enough" rule and the licence to clip trees can go once
+tracks exist. If targets are missed, report which failed rather than adding
 exceptions.
+
+**What the earlier targets got wrong.** They were set against haulers
+passing through each other near *all* docks on the cramped chain (76
+parts). That bound is not reachable by solid haulers in that courtyard, so
+it was never a fair target.
 
 ### Dispatch (decided)
 

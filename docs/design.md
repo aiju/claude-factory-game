@@ -46,9 +46,13 @@ Placed with free position and rotation. Each has:
 
 - **Footprint** — an oriented rectangle (or a few). Buildings may touch.
 - **Dock** — the strip in front where haulers load and unload. Haulers
-  pull through it along the kerb, two abreast, in at one end and out at the
-  other, and queue outside when it is full. A dock hemmed in at one end
-  still works, but slowly: haulers must back out.
+  pull up along the kerb, two abreast, and drive off forwards.
+  **Cramped docks**: several docks facing into one small yard obstruct each
+  other, and no number of haulers will get more through it. That is the
+  price of packing tightly, and it is never refused; but the player must be
+  able to see it. The placement ghost should show the room a dock needs to
+  work freely and say when it will be cramped, and a cramped dock should
+  be marked in the traffic overlay.
   Invariant: every dock stays reachable from the hub. A placement that would
   break this is refused, with the reason shown on the ghost.
 - **Sockets** — neutral attach points around the other sides. A socket becomes
