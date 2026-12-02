@@ -13,7 +13,7 @@ import { linkDrawn, linkFed } from './links';
 import { blockedAt, findPath, lineClear, roundCorners, type NavGrid } from './nav';
 import { pruneOutputs } from './prod';
 import type { Building, Hauler, Job, Slot } from './types';
-import { admit, entryS, queueAt, queueSlot, trackPoint, trackS, trackSpan, updateZone, zones, type InZone, type Zone } from './zones';
+import { admit, entryEnds, entryS, queueAt, queueSlot, trackPoint, trackS, trackSpan, updateZone, zones, type InZone, type Zone } from './zones';
 import type { Sim } from './world';
 
 // ---------------------------------------------------------------------------
@@ -35,11 +35,11 @@ export function bayPose(hub: Building, k: number): { x: number; z: number; headi
     const [x, z] = toWorld(hub.x, hub.z, hub.rot, lx, lz);
     return { x, z, heading: hub.rot + (left ? -Math.PI / 2 : Math.PI / 2) };
   }
-  // Overflow: rows behind the hub, facing away from it.
+  // Rows behind the hub, facing away from it.
   const j = k - P.front - P.side * 2;
-  const row = Math.floor(j / P.front);
-  const col = j % P.front;
-  const [x, z] = toWorld(hub.x, hub.z, hub.rot, (col - (P.front - 1) / 2) * P.spacing, -(def.d / 2 + P.rowZ + row * 2.6));
+  const row = Math.floor(j / P.behind);
+  const col = j % P.behind;
+  const [x, z] = toWorld(hub.x, hub.z, hub.rot, (col - (P.behind - 1) / 2) * P.spacing, -(def.d / 2 + P.rowZ + row * P.behindRowGap));
   return { x, z, heading: hub.rot + Math.PI };
 }
 
@@ -299,7 +299,7 @@ function routeToZone(sim: Sim, h: Hauler, zone: Zone, next: [number, number]): b
   if (h.zFor?.key === zone.key && h.zFor.queuedAt >= 0) return true;
   let best = -1;
   let bestCost = Infinity;
-  for (const e of zone.ends) {
+  for (const e of entryEnds(zone)) {
     const q = zone.queues[e]!;
     const t = zone.tracks[0];
     const dir = e === 0 ? 1 : -1;
@@ -333,7 +333,8 @@ function routeToZone(sim: Sim, h: Hauler, zone: Zone, next: [number, number]): b
 function pathInto(sim: Sim, h: Hauler, tx: number, tz: number, ux: number, uz: number, lead: number): number[] | null {
   const along = (h.x - tx) * ux + (h.z - tz) * uz;
   const across = Math.abs((h.x - tx) * uz - (h.z - tz) * ux);
-  if (along > -0.5 && along < lead + 4 && across < 1.2) return [tx, tz];
+  const facing = Math.abs(angleDiff(Math.atan2(-ux, -uz), h.heading)) < 0.7;
+  if (along > -0.5 && along < lead + 4 && across < 1.2 && facing) return [tx, tz];
   const lx = tx + ux * lead;
   const lz = tz + uz * lead;
   const p = loopPath(sim, h, lx, lz) ?? findPath(sim, h.x, h.z, lx, lz);
@@ -446,7 +447,8 @@ function queueStep(sim: Sim, h: Hauler): boolean {
   // It asks on reaching the head of the line, more or less lined up with it
   // (then it goes straight on in without stopping if the way is free).
   const lined = Math.abs(angleDiff(Math.atan2(-q.ux, -q.uz), h.heading)) < 1.1;
-  if (rank === 0 && dHead < ZONES.headRadius && (lined || f.queuedAt >= 0)) {
+  const onLine = f.queuedAt >= 0 && Math.abs((h.x - q.x) * q.uz - (h.z - q.z) * q.ux) < 1.5 && (h.x - q.x) * q.ux + (h.z - q.z) * q.uz > -2;
+  if (rank === 0 && ((dHead < ZONES.headRadius && (lined || f.queuedAt >= 0)) || (ZONES.admitOnLine && onLine && lined))) {
     const a = admit(sim, zone, f.end);
     if (a) {
       h.zIn = a;

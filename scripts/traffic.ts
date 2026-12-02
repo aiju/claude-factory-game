@@ -73,7 +73,8 @@ function report(scenario: string, fleet: number, pass: Pass = 'none', minutes = 
   const pc = (n: number) => `${((100 * n) / Math.max(1, road)).toFixed(0)}%`;
   const total = (l: typeof stalls) => `${l.length} (${l.reduce((a, s) => a + s.s, 0).toFixed(0)} s)`;
   const odo = st.haulers.reduce((a, h) => a + h.odo, 0) / st.haulers.length;
-  console.log(`\n${scenario}, ${fleet} haulers, ${minutes} min${pass === 'none' ? '' : `, passing through each other: ${pass}`}: ${hub.store?.part?.n ?? 0} parts, ${odo.toFixed(0)} m driven each`);
+  const crafts = st.buildings.reduce((a, b) => a + (b.type === 'smelter' || b.type === 'fabricator' ? b.made : 0), 0);
+  console.log(`\n${scenario}, ${fleet} haulers, ${minutes} min${pass === 'none' ? '' : `, passing through each other: ${pass}`}: ${hub.store?.part?.n ?? 0} parts, ${crafts} crafts, ${odo.toFixed(0)} m driven each`);
   console.log(`  road time: at speed ${pc(fast)}, stopped ${pc(stopped)}, shunting ${pc(shunt)}, pivoting ${pc(pivot)}, squeezing ${pc(squeeze)}, queued ${pc(queued)}`);
   console.log(`  stalls ≥ 1.5 s (not counting queueing): ${total(stalls)}; alone ${total(stalls.filter((s) => !s.near))}; longer than 10 s ${total(stalls.filter((s) => s.s > 10))}; squeezes ${st.haulers.reduce((a, h) => a + h.squeezes, 0)}`);
   const worst = stalls.sort((a, b) => b.s - a.s).slice(0, 5).map((s) => `${s.s.toFixed(0)} s at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`);

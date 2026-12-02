@@ -8,7 +8,49 @@ line or two.
 Decisions taken where the docs were silent, departures from anything marked
 *suggested*, and tunables changed from the design doc's starting values.
 
-- **M3.6 step 1, dock zones: built, measured, off by default** (`src/sim/zones.ts`, `ZONES` in tunables; `ZONES.docks` switches them on). Save version 8.
+- **M3.6 step 2, hub forecourt: built, measured, misses its targets, off by default** (`ZONES.hub`; tests in `tests/m36.test.ts` switch it on). Dock-zone code is deleted.
+  - **What is built.** One zone on the hub's front:
+    - three tracks on the drive-through rows (3.8, 5.6 and 7.4 m out), 9 m either side of the centre line, two stands each;
+    - a queue beyond each end, one lane out from the outer row. Where a building blocks that, it moves one or two lanes further out, and an end with no room gets no queue;
+    - the step 1 controller, plus three options for testing: `flipping`/`oneWayEnd`, `trackOrder` (which track to fill first) and `admitOnLine` (the first in line may be let in anywhere on the queue line, not only at its head).
+    - Queue order is now position along the line, then arrival. Plain arrival order deadlocked: the first to arrive could be stuck behind someone it couldn't pass.
+  - **Parking.** Front bays share ground with the tracks, so they are gone with the zone on. Measured with 12 and 20 haulers on `m36-roomy` (4 seeds):
+    - side bays kept as well: 63 parts with 20 haulers, but one 287 s stall and 43 squeezes per run. Haulers leaving the side bays meet the forecourt's exits;
+    - all bays behind the hub, rows 7 m apart: 58 and 53, no stall over 10 s. That is what was used below (`PARKING.front 0, side 0, behindRowGap 7`).
+    - Bay positions are not checked against buildings. Rows 7 m apart would put the gap scenario's 30 haulers inside the fabricators, so the default stays 2.6 m.
+  - **Measured.** Parts in 10 minutes (crafts for `m36-open`), `npm run traffic`, mean of 4 seeds:
+
+    | | zones off | best hub zone | target | flipping | queue 2 lanes out | no near-enough, no clipping |
+    |---|---|---|---|---|---|---|
+    | m36-open, 12 (crafts) | 197 | **104** | ≥230 | 53 | 104 | 100 |
+    | m36-roomy, 12 | 54 | **58** | ≥60 | 14.5 | 56 | 52 |
+    | m36-roomy, 20 | 59.5 | **53** | ≥64 | 20 | 51.5 | 50.5 |
+    | m2, 6 / 12 / 20 | 44.5 / 47.5 / 51 | 42 / 50.5 / 50 | no fewer | 43.5 / 37.5 / 29.5 | 39.5 / 51 / 51 | 39.5 / 45 / 42 |
+
+    - "Best hub zone" is one-way in from the hub's right (end 1), outer track first, admit on the line, bays behind: the defaults in `ZONES` now, apart from `hub`.
+    - Its worst stall is 10 s or under in every case, but squeezes are 0.2 to 3.8 per run, not 0.
+    - So **every target is missed**. m2 holds within noise; `m36-roomy` 12 is 2 short; `m36-roomy` 20 is 11 short and below zones off; `m36-open` is half of zones off.
+  - **Variants that did worse.** Each was measured against the best configuration above:
+    - inner track first (as designed), admitting only at the queue head: m2 40.5 / 50.5 / 53, `m36-open` 77, `m36-roomy` 35.5 / 44.5;
+    - one-way in from the left (end 0) against from the right (end 1), both otherwise as designed: mixed. Left was worse on m2 (35 / 43 / 39 against 39 / 51.5 / 48) and a little better on the `m36` cases (100 and 47 / 48 against 94.5 and 43 / 46.5). Right was kept;
+    - requiring a hauler at the queue head to face along the line before it is let in deadlocked (70 to 90% of road time queued). A hauler that stopped at the head facing away never lined up.
+  - **How often a track takes a hauler** (best configuration, per track, median gap between admissions, shortest in brackets):
+
+    | | outer | middle | inner | all tracks |
+    |---|---|---|---|---|
+    | m2, 20 | 6.0 s (2.6) | 7.8 s (3.4) | 12.8 s (3.8) | 14 a minute |
+    | m36-roomy, 20 | 6.8 s (3.1) | 15.6 s (3.6) | 23 s (4.4) | 12 a minute |
+    | m36-open, 12 | 12 s (4.1) | 17.5 s (4.6) | 47 s (5.0) | 8 a minute |
+
+    - A visit is about 2 s queued, 5 s from admission to the stand, 0.6 s working and 2.4 s to get out. The run-in from the queue to the stand is most of it.
+    - On `m36-open` the run-in takes 11 s. The smelters stand right beside the hub's ends, so the queues are pushed out over the smelters' own kerbs. Haulers leaving those smelters cross the run-in.
+    - So the shortfall is not track capacity. The middle and inner tracks are idle most of the time, and more stands per track would not help. The time goes on getting from the queue to a stand.
+  - **The three assumptions, tested on the hub zone:**
+    - **Flipping beats fixed one-way: false.** One-way wins in every case, by 2× to 4× on the busy ones. With flipping, 26 to 52% of road time is spent queued: a flip waits for the zone to drain, and both queues wait meanwhile.
+    - **Queues one lane out don't obstruct the gate: holds.** Two lanes out measured the same within noise.
+    - **Near-enough and the tree-clip licence can go: not yet.** Without them (`DRIVE.nearEnoughAfter` and `wedgedAfter` set to never), output drops by 3 to 8 parts with 12 and 20 haulers, and one run had an 11 s stall. They are probably still earning their keep at the building docks, which have no zones, rather than at the hub. Left in.
+  - Gaps (step 4) are not started.
+- **M3.6 step 1, dock zones: built, measured, dropped** (`src/sim/zones.ts`; the dock-zone code was deleted in step 2). Save version 8.
   - **What is built.** Dock zones as derived data, rebuilt when buildings change:
     - two straight tracks along the front (kerb and one lane out), 4 m either side of one stand each;
     - a queue line 6 m beyond each gate and one lane further out;

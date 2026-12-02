@@ -78,7 +78,7 @@ export interface ForZone {
 export interface ZoneSet {
   list: Zone[];
   byKey: Map<string, Zone>;
-  /** Dock zone by building id. */
+  /** Zone serving a building's dock (the hub's forecourt), by building id. */
   byBuilding: Map<number, Zone>;
   dirty: boolean;
   version: number;
@@ -147,107 +147,49 @@ export function trackSpan(t: Track, a: number, b: number): number[] {
 }
 
 /**
- * A building's dock zone: two tracks along its front (at the kerb and one
- * lane out), one stand each in front of the trays, gates at both ends of a
- * straight run, and a queue beyond each gate, one lane further out. If a
- * neighbour closes one end, it is a dead end with one track.
+ * The hub forecourt: three rows parallel to the hub's front as tracks, two
+ * stands in series on each, gates beyond the hub's sides, and beyond each
+ * gate a queue one lane further out than the outer row. An end that a
+ * neighbour closes makes it a dead end (in forwards, back out).
  */
-function dockZone(sim: Sim, b: Building, others: Zone[]): Zone | null {
+function hubZone(sim: Sim, b: Building): Zone | null {
   const def = BUILDINGS[b.type];
-  if (!def.dock || b.type === 'hub' || !ZONES.docks) return null;
   const nav = sim.d.nav;
-  const kerb = def.d / 2 + def.dock.d * 0.55;
-  const lanes = [kerb, kerb + ZONES.lane];
-  const run = ZONES.dockRun;
+  const rows = ZONES.hubRows.map((r) => def.d / 2 + r);
+  const run = ZONES.hubRun;
   const W = (lx: number, lz: number) => toWorld(b.x, b.z, b.rot, lx, lz);
-  const open: boolean[] = [];
   const queues: (Queue | null)[] = [];
-  const queuesDead: (Queue | null)[] = [];
-  // Its ground would overlap another zone's: no zone here (it docks as before).
-  let clash = false;
   for (const [e, sx] of [
     [0, -1],
     [1, 1],
   ] as const) {
     let ok = true;
-    // (A dead end keeps only the kerb track; checked below with its own queue.)
-    for (const lz of lanes) {
-      const [sx0, sz0] = W(0, lz);
+    for (const lz of rows) {
+      const [ax, az] = W(0, lz);
       const [gx, gz] = W(sx * run, lz);
-      if (blockedAt(nav, gx, gz) || !lineClear(nav, sx0, sz0, gx, gz, 0)) ok = false;
+      if (blockedAt(nav, gx, gz) || !lineClear(nav, ax, az, gx, gz, 0)) ok = false;
     }
-    const qz = lanes[1] + ZONES.lane;
-    const [qx, qzw] = W(sx * (run + ZONES.queueGap), qz);
-    const [tx, tz] = W(sx * (run + ZONES.queueGap + ZONES.queueSpacing), qz);
-    if (blockedAt(nav, qx, qzw) || !lineClear(nav, qx, qzw, tx, tz, 0)) ok = false;
-    // Its gates, its tracks to them and its queue must keep off other zones' ground.
-    if (ok) {
-      const mine: number[][] = lanes.map((lz) => [...W(0, lz), ...W(sx * run, lz)]);
-      mine.push([qx, qzw, tx, tz]);
-      if (mine.some((seg) => others.some((o) => onZoneGround(o, seg)))) {
-        ok = false;
-        if (!ZONES.clashDeadEnds) clash = true;
-      }
-    }
-    open[e] = ok;
+    // The queue one lane out from the outer row; failing that (something in
+    // the way), further out.
+    let q: Queue | null = null;
     const [ux, uz] = W(sx, 0);
-    queues[e] = ok ? { x: qx, z: qzw, ux: ux - b.x, uz: uz - b.z } : null;
-    // As a dead end: the kerb track alone, its queue one lane out from it.
-    const [dx, dz] = W(sx * (run + ZONES.queueGap), lanes[0] + ZONES.lane);
-    const [k0x, k0z] = W(0, lanes[0]);
-    const [kgx, kgz] = W(sx * run, lanes[0]);
-    const deadOk =
-      !blockedAt(nav, kgx, kgz) &&
-      lineClear(nav, k0x, k0z, kgx, kgz, 0) &&
-      !blockedAt(nav, dx, dz) &&
-      !others.some((o) => onZoneGround(o, [k0x, k0z, kgx, kgz]) || onZoneGround(o, [dx, dz, dx + (ux - b.x) * ZONES.queueSpacing, dz + (uz - b.z) * ZONES.queueSpacing]));
-    queuesDead[e] = deadOk ? { x: dx, z: dz, ux: ux - b.x, uz: uz - b.z } : null;
+    for (let lanes = ZONES.hubQueueLanes; lanes <= ZONES.hubQueueLanes + 2 && !q; lanes++) {
+      const qz = rows[rows.length - 1] + ZONES.lane * lanes;
+      const [qx, qzw] = W(sx * (run + ZONES.queueGap), qz);
+      const [tx, tz] = W(sx * (run + ZONES.queueGap + ZONES.queueSpacing * 2), qz);
+      if (!blockedAt(nav, qx, qzw) && lineClear(nav, qx, qzw, tx, tz, 0)) q = { x: qx, z: qzw, ux: ux - b.x, uz: uz - b.z };
+    }
+    if (!q) ok = false;
+    queues[e] = ok ? q : null;
   }
-  const track = (lz: number) => {
+  const tracks = rows.map((lz) => {
     const [ax, az] = W(-run, lz);
     const [bx, bz] = W(run, lz);
-    return makeTrack([ax, az, bx, bz], [run]);
-  };
-  const key = `dock:${b.id}`;
-  if (clash) return null;
-  if (open[0] && open[1]) return { key, kind: 'dock', building: b.id, tracks: lanes.map(track), ends: [0, 1], deadEnd: false, queues };
-  // A dead end: one track, in forwards and back out by the open end.
-  const e = open[0] || queuesDead[0] ? 0 : open[1] || queuesDead[1] ? 1 : -1;
-  if (e < 0) return null;
-  const q = queuesDead[e] ?? queues[e];
-  return { key, kind: 'dock', building: b.id, tracks: [track(lanes[0])], ends: [e], deadEnd: true, queues: e === 0 ? [q, null] : [null, q] };
-}
-
-/** Distance from point to segment. */
-function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const l2 = dx * dx + dz * dz;
-  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
-  return Math.hypot(ax + dx * t - px, az + dz * t - pz);
-}
-
-/** Does a segment [ax, az, bx, bz] come within a hauler's width of a zone's tracks or queues? */
-function onZoneGround(z: Zone, seg: number[]): boolean {
-  const near = ZONES.lane;
-  const segs: number[][] = [];
-  for (const t of z.tracks) for (let k = 2; k < t.pts.length; k += 2) segs.push([t.pts[k - 2], t.pts[k - 1], t.pts[k], t.pts[k + 1]]);
-  for (const q of z.queues) if (q) segs.push([q.x, q.z, q.x + q.ux * ZONES.queueSpacing, q.z + q.uz * ZONES.queueSpacing]);
-  const [ax, az, bx, bz] = seg;
-  for (const o of segs) {
-    // Closest approach of two segments: check each end against the other.
-    const d = Math.min(segDist(ax, az, o[0], o[1], o[2], o[3]), segDist(bx, bz, o[0], o[1], o[2], o[3]), segDist(o[0], o[1], ax, az, bx, bz), segDist(o[2], o[3], ax, az, bx, bz));
-    if (d < near || segmentsCross(ax, az, bx, bz, o[0], o[1], o[2], o[3])) return true;
-  }
-  return false;
-}
-
-function segmentsCross(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): boolean {
-  const den = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
-  if (Math.abs(den) < 1e-9) return false;
-  const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / den;
-  const u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / den;
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+    return makeTrack([ax, az, bx, bz], ZONES.hubStands.map((x) => run + x));
+  });
+  const ends = [0, 1].filter((e) => queues[e]);
+  if (ends.length === 0) return null;
+  return { key: `hub:${b.id}`, kind: 'hub', building: b.id, tracks, ends, deadEnd: ends.length === 1, queues };
 }
 
 /** Rebuild the zones from the buildings (when they change, and on load). */
@@ -260,7 +202,7 @@ export function rebuildZones(sim: Sim) {
   z.byKey.clear();
   z.byBuilding.clear();
   for (const b of sim.state.buildings) {
-    const zone = dockZone(sim, b, z.list);
+    const zone = b.type === 'hub' && ZONES.hub ? hubZone(sim, b) : null;
     if (!zone) continue;
     z.list.push(zone);
     z.byKey.set(zone.key, zone);
@@ -317,11 +259,26 @@ export function entryS(t: Track, dir: number): number {
   return dir > 0 ? 0 : t.len;
 }
 
-/** Haulers queued at one end of a zone, first come first. */
+/**
+ * Haulers queued at one end of a zone, in the order they stand: those on the
+ * line by how near the head they are, then those still on their way to it
+ * (by when they joined). Ordering by joining time alone can put the first in
+ * line behind someone it cannot pass.
+ */
 export function queueAt(sim: Sim, key: string, end: number): Hauler[] {
-  return sim.state.haulers
-    .filter((h) => h.zFor && h.zFor.key === key && h.zFor.end === end && h.zFor.queuedAt >= 0)
-    .sort((a, b) => a.zFor!.queuedAt - b.zFor!.queuedAt || a.id - b.id);
+  const zone = sim.d.zones.byKey.get(key);
+  const q = zone?.queues[end];
+  const hs = sim.state.haulers.filter((h) => h.zFor && h.zFor.key === key && h.zFor.end === end && h.zFor.queuedAt >= 0);
+  if (!q) return hs.sort((a, b) => a.zFor!.queuedAt - b.zFor!.queuedAt || a.id - b.id);
+  const along = (h: Hauler) => (h.x - q.x) * q.ux + (h.z - q.z) * q.uz;
+  const onLine = (h: Hauler) => Math.abs((h.x - q.x) * q.uz - (h.z - q.z) * q.ux) < 1.5 && along(h) > -2;
+  return hs.sort((a, b) => {
+    const la = onLine(a);
+    const lb = onLine(b);
+    if (la !== lb) return la ? -1 : 1;
+    if (la) return along(a) - along(b) || a.id - b.id;
+    return a.zFor!.queuedAt - b.zFor!.queuedAt || a.id - b.id;
+  });
 }
 
 /** Where the k-th hauler in a queue waits. */
@@ -345,6 +302,11 @@ export function updateZone(sim: Sim, zone: Zone) {
   const endOf = (dir: number) => (dir > 0 ? 0 : 1);
   if (zone.deadEnd) {
     st.dir = zone.ends[0] === 0 ? 1 : -1;
+    st.flip = false;
+    return;
+  }
+  if (!ZONES.flipping) {
+    st.dir = ZONES.oneWayEnd === 0 ? 1 : -1;
     st.flip = false;
     return;
   }
@@ -380,7 +342,9 @@ export function admit(sim: Sim, zone: Zone, end: number): InZone | null {
   // Travel distance from the entry, for a point s along the track.
   const u = (t: Track, s: number) => (dir > 0 ? s : t.len - s);
   const L = DRIVE.halfLength * 2;
-  for (let ti = 0; ti < zone.tracks.length; ti++) {
+  const order = zone.tracks.map((_, i) => i);
+  if (ZONES.trackOrder === 'outer') order.reverse();
+  for (const ti of order) {
     const t = zone.tracks[ti];
     const on = inside.filter((o) => o.zIn!.track === ti);
     // The way in must be clear of anyone still near the gate.
@@ -401,6 +365,12 @@ export function admit(sim: Sim, zone: Zone, end: number): InZone | null {
     }
   }
   return null;
+}
+
+/** Ends a hauler may choose to go in by (a one-way zone has one). */
+export function entryEnds(zone: Zone): number[] {
+  if (!ZONES.flipping && !zone.deadEnd && zone.ends.includes(ZONES.oneWayEnd)) return [ZONES.oneWayEnd];
+  return zone.ends;
 }
 
 /** Ticks a hauler has been queued (for reports). */

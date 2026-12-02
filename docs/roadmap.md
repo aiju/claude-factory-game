@@ -122,7 +122,7 @@ Done when: the acceptance numbers there are met, the encounter cases are
 tests, and the back-off and patience timers are gone.
 
 ## M3.6 — Zone controllers
-**Status:** in progress. Dock zones were built, measured and dropped (design fault: see `architecture.md`); the controller they needed exists. Hub forecourt next, then gaps.
+**Status:** in progress. Dock zones were built, measured and dropped (design fault: see `architecture.md`); the controller they needed exists. The hub forecourt is built and measured but misses every target, so it is off by default (`notes.md`, M3.6 step 2). Gaps not started.
 
 The hub forecourt and narrow gaps become managed zones: fixed tracks, a
 controller that admits haulers, queues outside. Ordinary building docks do

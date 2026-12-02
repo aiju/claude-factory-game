@@ -225,6 +225,11 @@ export const PARKING = {
   /** Bays down each side of the hub, and their distance from its side. */
   side: 5,
   sideX: 1.3,
+  /** Rows behind the hub (facing away from it): bays per row, and rows this far apart, metres.
+   *  (With the hub zone on and all bays behind, 7 m apart measured better; bays are not checked
+   *  against buildings, so that needs clear ground.) */
+  behind: 7,
+  behindRowGap: 2.6,
   /** Parking: stop this far straight out from the bay, turn on the spot to
    *  face away from it, and reverse in. Metres. */
   approach: 2.6,
@@ -282,8 +287,13 @@ export const POWER = {
 export const ZONES = {
   /** Tracks one lane apart, metres. */
   lane: 1.7,
-  /** A dock's tracks run this far either side of the stand, metres. */
-  dockRun: 4,
+  /** The hub forecourt: rows this far out from the hub's front, metres. */
+  hubRows: [3.8, 5.6, 7.4],
+  /** Its tracks run this far either side of the hub's centre line, metres; stands at these offsets along them. */
+  hubRun: 9,
+  hubStands: [-2.4, 2.4],
+  /** Its queues sit this many lanes out from the outer row. */
+  hubQueueLanes: 1,
   /** Queue head this far beyond the end of the tracks, and haulers this far apart in a queue, metres. */
   queueGap: 6,
   queueSpacing: 2.6,
@@ -293,18 +303,22 @@ export const ZONES = {
   askRadius: 12,
   /** ...and asks to come in on reaching the head, within this, metres. */
   headRadius: 2,
+  /** The first in line may be let in from anywhere on the queue line, not only at its head (measured better). */
+  admitOnLine: true,
+  /** Which track to prefer when several are free: 'inner' (nearest the building, as designed) or 'outer' (nearest the queue). */
+  trackOrder: 'outer' as 'inner' | 'outer',
   /** The way in counts as clear once the last one in is this far past the gate (beyond its own length), metres. */
   entryClear: 1,
   /** With both ends waiting, the direction flips after this many have come in one way. */
   turn: 4,
-  /** False: each zone keeps the direction it first took (one-way). For testing the assumption. */
-  flipping: true,
+  /** False: each zone is one-way, always entered by `oneWayEnd` (0: the hub's left side, 1: its right). For testing the assumption. */
+  flipping: false,
+  oneWayEnd: 1,
   /** Backing out of a dead end, carry on this far past the gate before turning, metres. */
   backOut: 3,
   /** Let the next hauler follow one that is working at a stand (else wait until it has pulled clear). */
   followIn: true,
-  /** Where a dock's zone would overlap another's: true makes that end a dead end, false gives it no zone. */
-  clashDeadEnds: false,
-  /** Zones at building docks on or off (for measuring what they gain). */
-  docks: false,
+  /** The hub forecourt zone on or off. Off: it misses its targets (docs/notes.md, M3.6). When on, set
+   *  PARKING.front and PARKING.side to 0 so no bay shares ground with the tracks. */
+  hub: false,
 };
