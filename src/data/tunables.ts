@@ -277,3 +277,34 @@ export const POWER = {
   /** Pylons within this of each other are wired together, metres. */
   pylonReach: 30,
 };
+
+/** Zone controllers (architecture doc, "Zone controllers"). */
+export const ZONES = {
+  /** Tracks one lane apart, metres. */
+  lane: 1.7,
+  /** A dock's tracks run this far either side of the stand, metres. */
+  dockRun: 4,
+  /** Queue head this far beyond the end of the tracks, and haulers this far apart in a queue, metres. */
+  queueGap: 6,
+  queueSpacing: 2.6,
+  /** Extra route-planning cost per metre on zone ground, so through-traffic keeps off. */
+  cost: 5,
+  /** A hauler joins the queue (takes its place in line) once this close to its head, metres. */
+  askRadius: 12,
+  /** ...and asks to come in on reaching the head, within this, metres. */
+  headRadius: 2,
+  /** The way in counts as clear once the last one in is this far past the gate (beyond its own length), metres. */
+  entryClear: 1,
+  /** With both ends waiting, the direction flips after this many have come in one way. */
+  turn: 4,
+  /** False: each zone keeps the direction it first took (one-way). For testing the assumption. */
+  flipping: true,
+  /** Backing out of a dead end, carry on this far past the gate before turning, metres. */
+  backOut: 3,
+  /** Let the next hauler follow one that is working at a stand (else wait until it has pulled clear). */
+  followIn: true,
+  /** Where a dock's zone would overlap another's: true makes that end a dead end, false gives it no zone. */
+  clashDeadEnds: false,
+  /** Zones at building docks on or off (for measuring what they gain). */
+  docks: false,
+};

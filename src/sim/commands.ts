@@ -56,6 +56,7 @@ export function addBuilding(sim: Sim, b: Building) {
   clearScenery(sim, b);
   navAddBuilding(sim, b);
   sim.d.power.dirty = true;
+  sim.d.zones.dirty = true;
   tickPower(sim);
 }
 
@@ -85,6 +86,7 @@ export function exec(sim: Sim, cmd: Command): CommandResult {
       sim.state.buildings.splice(sim.state.buildings.indexOf(b), 1);
       navRemoveBuilding(sim, b);
       sim.d.power.dirty = true;
+      sim.d.zones.dirty = true;
       tickPower(sim);
       return { ok: true };
     }

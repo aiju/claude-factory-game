@@ -2,6 +2,7 @@
 
 import type { BuildingTypeId } from '../data/buildings';
 import type { LinkTypeId } from '../data/links';
+import type { ForZone, InZone } from './zones';
 import type { ItemId, RawItemId } from '../data/items';
 import type { RecipeId } from '../data/recipes';
 
@@ -105,6 +106,9 @@ export interface Hauler {
   leftAt: number;
   leftX: number;
   leftZ: number;
+  /** Inside a zone (on a track), and the zone it is heading for (on its way or queued). */
+  zIn: InZone | null;
+  zFor: ForZone | null;
 }
 
 export interface Job {

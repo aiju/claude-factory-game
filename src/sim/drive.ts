@@ -187,6 +187,8 @@ export interface Seen {
   narrow: boolean;
   /** Just pulled away from a dock, and still near it: has right of way. */
   departing: boolean;
+  /** On a zone track ("zone#track"), or null. On a track has right of way over anyone who is not. */
+  track: string | null;
   squeezing: boolean;
 }
 
@@ -224,6 +226,7 @@ export function buildTraffic(sim: Sim): Traffic {
       standing: working || h.still >= standTicks,
       loaded: h.cargo !== null,
       narrow: !working && h.speed > 0.05 && inNarrow(sim, h),
+      track: h.zIn ? `${h.zIn.key}#${h.zIn.track}` : null,
       departing:
         !working &&
         sim.state.tick - h.leftAt < DRIVE.departFor * TICK_RATE &&
@@ -253,6 +256,7 @@ export function* near(tr: Traffic, x: number, z: number, r: number): Generator<S
 
 /** Does `a` have right of way over `b`? In a narrow place first, then loaded, then the lower number. */
 function hasPriority(a: Seen, b: Seen): boolean {
+  if ((a.track !== null) !== (b.track !== null)) return a.track !== null;
   if (a.departing !== b.departing) return a.departing;
   if (a.narrow !== b.narrow) return a.narrow;
   if (a.loaded !== b.loaded) return a.loaded;
@@ -316,14 +320,22 @@ function gather(sim: Sim, h: Hauler, me: Seen, tr: Traffic, reach: number): Obst
       ob.touchDepth.push(penetration(mine, real));
       continue;
     }
+    const same = me.fx * o.fx + me.fz * o.fz;
+    const ahead = (o.x - h.x) * (me.fx + o.fx) + (o.z - h.z) * (me.fz + o.fz) > 0;
+    if (me.track !== null) {
+      // On a track: follow whoever is ahead on the same track; otherwise only
+      // actual contact (the zone's controller has kept the way clear).
+      if (o.track === me.track && ((o.x - h.x) * me.fx + (o.z - h.z) * me.fz > 0)) {
+        ob.movers.push({ box: now, vx: o.fx * o.speed, vz: o.fz * o.speed, slack: 0, mayStop: true });
+      } else ob.contact.push(now);
+      continue;
+    }
     if (o.standing || o.speed < 0.05) {
       ob.fixed.push(now);
       continue;
     }
-    const same = me.fx * o.fx + me.fz * o.fz;
-    // Which of us is in front, judged along our shared direction, so that
-    // exactly one of a pair is the leader.
-    const ahead = (o.x - h.x) * (me.fx + o.fx) + (o.z - h.z) * (me.fz + o.fz) > 0;
+    // Which of us is in front (judged along our shared direction, so that
+    // exactly one of a pair is the leader): `ahead`, above.
     if (same > 0.9 && !ahead) {
       // Behind us going our way: following is its job. Only don't reverse into it.
       ob.contact.push(now);
@@ -539,12 +551,19 @@ export function drive(sim: Sim, h: Hauler, tr: Traffic): DriveResult {
   }
   // Going round in circles near a dock it can't line up with: after a while
   // plan a fresh approach from here; after longer, near enough is enough.
-  if (!reverseLeg && (!final || h.mode !== 'home')) {
+  if (!reverseLeg && !h.zIn && (!final || h.mode !== 'home')) {
     if (dEnd < 3) {
       h.nearT++;
       if (h.nearT === DRIVE.reapproachAfter * TICK_RATE) return 'reapproach';
     }
     if (h.nearT > DRIVE.nearEnoughAfter * TICK_RATE && dEnd < DRIVE.nearEnough) closeEnough = true;
+  }
+  // Leaving a zone: past its gate is far enough.
+  if (final && h.zIn?.out && count >= 2) {
+    const ax = h.path[end * 2 - 2];
+    const az = h.path[end * 2 - 1];
+    const past = (h.x - ex) * (ex - ax) + (h.z - ez) * (ez - az) > 0;
+    if (past || dEnd < 0.8) closeEnough = true;
   }
   // Backing onto a dock or bay and stopped short: close enough (a bay is
   // stricter than a dock).
@@ -589,7 +608,8 @@ export function drive(sim: Sim, h: Hauler, tr: Traffic): DriveResult {
   const vRef = Math.max(1, h.speed);
   const ob = gather(sim, h, me, tr, maxS + 2);
   // Backing into a bay: first turn on the spot to face straight away from it.
-  if (reverseLeg && final && dEnd > 0.6) {
+  // (Not backing out along a zone's track: that just follows the track.)
+  if (reverseLeg && final && dEnd > 0.6 && !h.zIn) {
     const want = Math.atan2(h.x - ex, h.z - ez);
     const off = angleDiff(want, h.heading);
     if (Math.abs(off) > (h.man === 'pivot' ? 0.02 : 0.1)) {

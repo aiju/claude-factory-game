@@ -55,6 +55,12 @@ export const SCENARIOS: Record<string, () => Command[]> = {
     { type: 'place', building: 'fabricator', x: 128, z: 112, rot: 180 * D },
     { type: 'debugStock', item: 'ore', n: 400 },
   ],
+  /** M3.6: two smelters in open ground fed from the hub's stock: a dock with room for its zone. */
+  'm36-open': () => [
+    { type: 'place', building: 'smelter', x: 147, z: 140, rot: 0 },
+    { type: 'place', building: 'smelter', x: 109, z: 140, rot: 0 },
+    { type: 'debugStock', item: 'ore', n: 5000 },
+  ],
   /**
    * M5: eight smelters behind the hub, more than it can power. Kept fed and
    * emptied by hand, without haulers, so the picture is about power alone.

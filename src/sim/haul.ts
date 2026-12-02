@@ -4,7 +4,7 @@
 import { BUILDINGS } from '../data/buildings';
 import type { ItemId } from '../data/items';
 import { RECIPES } from '../data/recipes';
-import { DISPATCH, DRIVE, HAULER, NAV, PARKING, TICK_RATE } from '../data/tunables';
+import { DISPATCH, DRIVE, HAULER, NAV, PARKING, TICK_RATE, ZONES } from '../data/tunables';
 import { dockLanes, dockPoint } from './build';
 import type { CommandResult } from './commands';
 import { angleDiff, toWorld } from './geom';
@@ -13,6 +13,7 @@ import { linkDrawn, linkFed } from './links';
 import { blockedAt, findPath, lineClear, roundCorners, type NavGrid } from './nav';
 import { pruneOutputs } from './prod';
 import type { Building, Hauler, Job, Slot } from './types';
+import { admit, entryS, queueAt, queueSlot, trackPoint, trackS, trackSpan, updateZone, zones, type InZone, type Zone } from './zones';
 import type { Sim } from './world';
 
 // ---------------------------------------------------------------------------
@@ -83,6 +84,8 @@ export function addHaulers(sim: Sim, n: number): CommandResult {
       leftZ: 0,
       bestLeft: 1e9,
       bestLeftT: 0,
+      zIn: null,
+      zFor: null,
     });
   }
   return { ok: true };
@@ -114,6 +117,7 @@ function isHub(b: Building) {
 }
 
 function setPath(sim: Sim, h: Hauler, tx: number, tz: number): boolean {
+  if (exiting(h)) return true;
   const p = loopPath(sim, h, tx, tz) ?? findPath(sim, h.x, h.z, tx, tz);
   h.pathI = 0;
   h.revFrom = -1;
@@ -216,6 +220,10 @@ function pickLane(sim: Sim, h: Hauler, b: Building): [number, number] {
  * way it came.
  */
 function routeToDock(sim: Sim, h: Hauler, b: Building, next?: [number, number]): boolean {
+  const zone = zones(sim).byBuilding.get(b.id);
+  if (zone) return routeToZone(sim, h, zone, next ?? [h.x, h.z]);
+  h.zFor = null;
+  if (exiting(h)) return true;
   const [x, z] = pickLane(sim, h, b);
   if (setAlongsidePath(sim, h, b, x, z, next ?? [h.x, h.z])) return true;
   return setPath(sim, h, x, z);
@@ -274,6 +282,197 @@ function setAlongsidePath(sim: Sim, h: Hauler, b: Building, x: number, z: number
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Zones: queue at the gate, come in when let in, follow the track
+
+/** On its way out of a zone: it finishes that before going anywhere else. */
+function exiting(h: Hauler): boolean {
+  return h.zIn !== null && h.zIn.out;
+}
+
+/**
+ * Head for a zone: pick the end to go in by (distance, the turn into the
+ * zone, the turn on leaving towards `next`, and who is already waiting), then
+ * drive to that end's queue. Admission is asked for on the way (tickHaulers).
+ */
+function routeToZone(sim: Sim, h: Hauler, zone: Zone, next: [number, number]): boolean {
+  if (h.zFor?.key === zone.key && h.zFor.queuedAt >= 0) return true;
+  let best = -1;
+  let bestCost = Infinity;
+  for (const e of zone.ends) {
+    const q = zone.queues[e]!;
+    const t = zone.tracks[0];
+    const dir = e === 0 ? 1 : -1;
+    const [gx, gz] = trackSpan(t, entryS(t, dir), entryS(t, dir) + dir * 0.5);
+    const inDir = Math.atan2(-q.ux, -q.uz);
+    const [ox, oz] = [h.x, h.z];
+    const len = Math.hypot(q.x - ox, q.z - oz);
+    const turn = Math.abs(angleDiff(inDir, Math.atan2(q.x - ox, q.z - oz)));
+    const exitDir = zone.deadEnd ? Math.atan2(q.ux, q.uz) : inDir;
+    const exit = Math.hypot(next[0] - gx, next[1] - gz) > 3 ? Math.abs(angleDiff(Math.atan2(next[0] - gx, next[1] - gz), exitDir)) : 0;
+    const waiting = queueAt(sim, zone.key, e).length;
+    const cost = len + (turn + exit) * HAULER.minTurnRadius * 2 + waiting * ZONE_WAIT_COST;
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = e;
+    }
+  }
+  if (best < 0) return false;
+  h.zFor = { key: zone.key, end: best, queuedAt: -1 };
+  if (exiting(h)) return true;
+  const q = zone.queues[best]!;
+  return setPathInto(sim, h, q.x, q.z, q.ux, q.uz);
+}
+
+/**
+ * A route that reaches (tx, tz) travelling towards the zone, along a queue
+ * line that runs out in direction (ux, uz): by way of a point `lead` further
+ * out on the line, unless it is already on the line and coming in. Flat
+ * [x, z, ...] excluding the start, or null.
+ */
+function pathInto(sim: Sim, h: Hauler, tx: number, tz: number, ux: number, uz: number, lead: number): number[] | null {
+  const along = (h.x - tx) * ux + (h.z - tz) * uz;
+  const across = Math.abs((h.x - tx) * uz - (h.z - tz) * ux);
+  if (along > -0.5 && along < lead + 4 && across < 1.2) return [tx, tz];
+  const lx = tx + ux * lead;
+  const lz = tz + uz * lead;
+  const p = loopPath(sim, h, lx, lz) ?? findPath(sim, h.x, h.z, lx, lz);
+  return p ? [...p, tx, tz] : null;
+}
+
+/** How far out along a queue line a hauler lines up before driving in, metres. */
+const ZONE_LEAD = 5;
+
+/** Set a path reaching (tx, tz) along a queue line (see pathInto). */
+function setPathInto(sim: Sim, h: Hauler, tx: number, tz: number, ux: number, uz: number): boolean {
+  if (exiting(h)) return true;
+  const p = pathInto(sim, h, tx, tz, ux, uz, ZONE_LEAD);
+  if (!p) return setPath(sim, h, tx, tz);
+  h.path = [h.x, h.z, ...roundCorners(sim.d.nav, h.x, h.z, p)];
+  h.pathI = 1;
+  h.revFrom = -1;
+  h.man = 'drive';
+  h.manT = 0;
+  h.nearT = 0;
+  h.bestLeft = 1e9;
+  return true;
+}
+
+/** How much a hauler already waiting at an end counts against going in by it, metres. */
+const ZONE_WAIT_COST = 8;
+
+/** Path from where it is along its track to its stand (just let in). */
+function setTrackPath(sim: Sim, h: Hauler, zone: Zone, a: InZone) {
+  const t = zone.tracks[a.track];
+  const nav = sim.d.nav;
+  const start = entryS(t, a.dir);
+  const stand = t.stands[a.stand];
+  const s0 = trackS(t, h.x, h.z);
+  const [px, pz] = trackPoint(t, s0);
+  // Already on the track, past its start and facing along it: carry on from here.
+  const [ax, az] = trackPoint(t, s0 + a.dir * 0.5);
+  const along = Math.abs(angleDiff(Math.atan2(ax - px, az - pz), h.heading)) < 0.5;
+  const onIt = (a.dir > 0 ? s0 - start : start - s0) > 0.5 && Math.hypot(px - h.x, pz - h.z) < 0.6 && along;
+  const track = trackSpan(t, onIt ? s0 : start, stand);
+  const q = zone.queues[a.dir > 0 ? 0 : 1]!;
+  let lead: number[] = [];
+  if (!onIt && Math.hypot(q.x - h.x, q.z - h.z) > 1.5) {
+    // Not at the head of the queue: line up on the track's own axis, which
+    // runs inside the queue line, so it passes anyone waiting there.
+    const [gx, gz] = trackPoint(t, start);
+    const [nx, nz] = trackPoint(t, start + a.dir);
+    lead = (pathInto(sim, h, gx, gz, gx - nx, gz - nz, ZONES.queueGap) ?? []).slice(0, -2);
+  }
+  h.path = [h.x, h.z, ...roundCorners(nav, h.x, h.z, [...lead, ...track])];
+  h.pathI = 1;
+  h.revFrom = -1;
+  h.man = 'drive';
+  h.manT = 0;
+  h.nearT = 0;
+  h.bestLeft = 1e9;
+}
+
+/** Done at the stand: the way out along the track (backing out of a dead end). */
+function setExitPath(sim: Sim, h: Hauler) {
+  const zone = zones(sim).byKey.get(h.zIn!.key);
+  if (!zone) {
+    h.zIn = null;
+    return;
+  }
+  const a = h.zIn!;
+  const t = zone.tracks[a.track];
+  const s0 = trackS(t, h.x, h.z);
+  if (zone.deadEnd) {
+    // Back out past the gate along the track's line, clear of the mouth (and
+    // inside the queue line), so there is room to turn.
+    const g = entryS(t, a.dir);
+    const [gx, gz] = trackPoint(t, g);
+    const [ix, iz] = trackPoint(t, g + a.dir);
+    const ox = gx - ix;
+    const oz = gz - iz;
+    h.path = [h.x, h.z, ...trackSpan(t, s0, g), gx + ox * ZONES.backOut, gz + oz * ZONES.backOut];
+    h.revFrom = 1;
+  } else {
+    h.path = [h.x, h.z, ...trackSpan(t, s0, entryS(t, -a.dir))];
+    h.revFrom = -1;
+  }
+  h.pathI = 1;
+  h.man = 'drive';
+  h.manT = 0;
+  h.nearT = 0;
+  h.bestLeft = 1e9;
+}
+
+/**
+ * A hauler heading for a zone: ask to come in when near its queue (if no one
+ * is ahead of it in line), else join the queue and wait at its place in it.
+ * True if it is waiting and should not drive this tick.
+ */
+function queueStep(sim: Sim, h: Hauler): boolean {
+  const f = h.zFor!;
+  const zone = zones(sim).byKey.get(f.key);
+  const q = zone?.queues[f.end];
+  if (!zone || !q) {
+    h.zFor = null;
+    replan(sim, h);
+    return false;
+  }
+  if (exiting(h)) return false;
+  const line = queueAt(sim, f.key, f.end);
+  const rank = f.queuedAt >= 0 ? line.indexOf(h) : line.length;
+  const dHead = Math.hypot(q.x - h.x, q.z - h.z);
+  // Only from the queue's side of the gate (not from across the zone).
+  const outside = (h.x - q.x) * q.ux + (h.z - q.z) * q.uz > -1;
+  // It asks on reaching the head of the line, more or less lined up with it
+  // (then it goes straight on in without stopping if the way is free).
+  const lined = Math.abs(angleDiff(Math.atan2(-q.ux, -q.uz), h.heading)) < 1.1;
+  if (rank === 0 && dHead < ZONES.headRadius && (lined || f.queuedAt >= 0)) {
+    const a = admit(sim, zone, f.end);
+    if (a) {
+      h.zIn = a;
+      h.zFor = null;
+      setTrackPath(sim, h, zone, a);
+      return false;
+    }
+  }
+  if (f.queuedAt < 0) {
+    if (dHead >= ZONES.askRadius || !outside) return false;
+    f.queuedAt = sim.state.tick;
+  }
+  // Its place in line: drive there, then wait.
+  const [sx, sz] = queueSlot(q, line.indexOf(h) < 0 ? line.length : line.indexOf(h));
+  const n = h.path.length;
+  const there = Math.hypot(sx - h.x, sz - h.z) < 0.7;
+  if (there) {
+    h.path = [];
+    h.speed = Math.max(0, h.speed - HAULER.decel * 1.6 / TICK_RATE);
+    h.still++;
+    return true;
+  }
+  if (n === 0 || Math.hypot(h.path[n - 2] - sx, h.path[n - 1] - sz) > 0.3) setPathInto(sim, h, sx, sz, q.ux, q.uz);
+  return false;
+}
+
 /** Where a job's delivery is, for choosing which way to pull up at its pickup. */
 function nextFor(sim: Sim, job: Job): [number, number] | undefined {
   const to = sim.d.byId.get(job.to);
@@ -285,6 +484,7 @@ const DOCK_RUN_IN = 4;
 
 function goHome(sim: Sim, h: Hauler) {
   h.job = null;
+  h.zFor = null;
   const home = sim.d.byId.get(h.home);
   if (!home) {
     h.mode = 'idle';
@@ -298,6 +498,7 @@ function goHome(sim: Sim, h: Hauler) {
     return;
   }
   h.mode = 'home';
+  if (exiting(h)) return;
   if (!setParkPath(sim, h, bay) && !setPath(sim, h, bay.x, bay.z)) {
     // Can't get to the bay; wait where we are.
     h.mode = 'idle';
@@ -650,8 +851,23 @@ function finishUnloading(sim: Sim, h: Hauler, job: Job) {
   goHome(sim, h);
 }
 
+/** On its way out of a zone and nearly past the gate: free to plan onwards. */
+function exitDone(sim: Sim, h: Hauler): boolean {
+  const zone = zones(sim).byKey.get(h.zIn!.key);
+  if (!zone) return true;
+  if (zone.deadEnd) return false;
+  const t = zone.tracks[h.zIn!.track];
+  const s = trackS(t, h.x, h.z);
+  const left = h.zIn!.dir > 0 ? t.len - s : s;
+  return left < ZONE_EXIT_EARLY;
+}
+
+/** Leaving a zone, it plans onwards this far before the gate (so it needn't stop there), metres. */
+const ZONE_EXIT_EARLY = 2.5;
+
 export function tickHaulers(sim: Sim) {
   if (sim.state.tick % DISPATCH.interval === 0) dispatch(sim);
+  for (const zone of zones(sim).list) updateZone(sim, zone);
   const tr = buildTraffic(sim);
   stampStanding(sim, tr);
   for (const h of sim.state.haulers) {
@@ -667,6 +883,10 @@ export function tickHaulers(sim: Sim) {
         h.leftAt = sim.state.tick;
         h.leftX = h.x;
         h.leftZ = h.z;
+        if (h.zIn) {
+          h.zIn.out = true;
+          setExitPath(sim, h);
+        }
         const job = jobById(sim, h.job);
         if (!job) goHome(sim, h);
         else if (h.mode === 'loading') finishLoading(sim, h, job);
@@ -674,13 +894,20 @@ export function tickHaulers(sim: Sim) {
         break;
       }
       default:
+        if (h.zFor && !h.zIn && queueStep(sim, h)) break;
+        if (h.zIn?.out && exitDone(sim, h)) {
+          h.zIn = null;
+          replan(sim, h);
+        }
         if (h.path.length === 0) {
           // Lost its route (e.g. it was blocked in); try again now and then.
           if (sim.state.tick % 30 === h.id % 30) replan(sim, h);
           break;
         }
-        // A hauler standing on the way ahead: plan round it, now and then.
+        // A hauler standing on the way ahead: plan round it, now and then
+        // (not on a track: that is fixed).
         if (
+          !h.zIn &&
           sim.state.tick - h.replanAt >= DRIVE.replanEvery * TICK_RATE &&
           (sim.state.tick + h.id) % 10 === 0 &&
           !(h.revFrom >= 0 && h.pathI >= h.revFrom - 1) &&
@@ -691,7 +918,17 @@ export function tickHaulers(sim: Sim) {
           if (h.path.length === 0) break;
         }
         const r = drive(sim, h, tr);
-        if (r === 'arrived') onArrive(sim, h);
+        if (r === 'arrived') {
+          if (h.zIn?.out) {
+            // Backed out of a dead end (or reached the far gate): on its way.
+            h.zIn = null;
+            replan(sim, h);
+          } else if (h.zFor && !h.zIn) {
+            // At the queue, not let in yet: wait there.
+            h.path = [];
+            h.speed = 0;
+          } else onArrive(sim, h);
+        }
         else if (r === 'reapproach') {
           // Can't line up from here: plan a fresh approach (parking picks its
           // side again).

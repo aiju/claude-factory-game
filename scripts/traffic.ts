@@ -24,7 +24,7 @@ function report(scenario: string, fleet: number, pass: Pass = 'none', minutes = 
   const st = sim.state;
   if (fleet < st.haulers.length) st.haulers.length = fleet;
   else if (fleet > st.haulers.length) exec(sim, { type: 'debugAddHaulers', count: fleet - st.haulers.length });
-  let road = 0, fast = 0, stopped = 0, shunt = 0, pivot = 0, squeeze = 0;
+  let road = 0, fast = 0, stopped = 0, shunt = 0, pivot = 0, squeeze = 0, queued = 0;
   const since = new Map<number, { t: number; x: number; z: number }>();
   const stalls: { s: number; x: number; z: number; near: boolean }[] = [];
   const ticks = minutes * 60 * TICK_RATE;
@@ -44,7 +44,15 @@ function report(scenario: string, fleet: number, pass: Pass = 'none', minutes = 
     }
     step(sim);
     for (const h of st.haulers) {
-      if (h.mode === 'idle' || h.mode === 'loading' || h.mode === 'unloading' || h.path.length === 0 || h.hold > 0) continue;
+      if (h.mode === 'idle' || h.mode === 'loading' || h.mode === 'unloading' || h.hold > 0) continue;
+      // Waiting in a zone's queue is queueing, not stalling (architecture doc, "Zone controllers").
+      if (h.zFor && h.zFor.queuedAt >= 0 && !h.zIn) {
+        road++;
+        queued++;
+        since.delete(h.id);
+        continue;
+      }
+      if (h.path.length === 0) continue;
       road++;
       if (h.speed > 3) fast++;
       if (h.man === 'shunt') shunt++;
@@ -66,8 +74,8 @@ function report(scenario: string, fleet: number, pass: Pass = 'none', minutes = 
   const total = (l: typeof stalls) => `${l.length} (${l.reduce((a, s) => a + s.s, 0).toFixed(0)} s)`;
   const odo = st.haulers.reduce((a, h) => a + h.odo, 0) / st.haulers.length;
   console.log(`\n${scenario}, ${fleet} haulers, ${minutes} min${pass === 'none' ? '' : `, passing through each other: ${pass}`}: ${hub.store?.part?.n ?? 0} parts, ${odo.toFixed(0)} m driven each`);
-  console.log(`  road time: at speed ${pc(fast)}, stopped ${pc(stopped)}, shunting ${pc(shunt)}, pivoting ${pc(pivot)}, squeezing ${pc(squeeze)}`);
-  console.log(`  stalls ≥ 1.5 s: ${total(stalls)}; alone ${total(stalls.filter((s) => !s.near))}; longer than 10 s ${total(stalls.filter((s) => s.s > 10))}`);
+  console.log(`  road time: at speed ${pc(fast)}, stopped ${pc(stopped)}, shunting ${pc(shunt)}, pivoting ${pc(pivot)}, squeezing ${pc(squeeze)}, queued ${pc(queued)}`);
+  console.log(`  stalls ≥ 1.5 s (not counting queueing): ${total(stalls)}; alone ${total(stalls.filter((s) => !s.near))}; longer than 10 s ${total(stalls.filter((s) => s.s > 10))}; squeezes ${st.haulers.reduce((a, h) => a + h.squeezes, 0)}`);
   const worst = stalls.sort((a, b) => b.s - a.s).slice(0, 5).map((s) => `${s.s.toFixed(0)} s at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`);
   if (worst.length) console.log(`  worst: ${worst.join('; ')}`);
 }

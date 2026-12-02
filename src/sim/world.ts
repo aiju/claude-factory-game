@@ -11,12 +11,13 @@ import { createGround, decodeGround, encodeGround, tickGround, type Ground } fro
 import { createNav, navAddBuilding, type NavGrid } from './nav';
 import { navAddSupports, tickLinks } from './links';
 import { createGrid, tickPower, type PowerGrid } from './power';
+import { createZones, type ZoneSet, type ZoneState } from './zones';
 import { slot, tickBuilding } from './prod';
 import { createTerrain, heightAt, type Terrain } from './terrain';
 import type { Building, Hauler, Job, Link } from './types';
 import { ITEM_IDS } from '../data/items';
 
-export const STATE_VERSION = 7;
+export const STATE_VERSION = 8;
 
 export interface WorldState {
   version: number;
@@ -30,6 +31,8 @@ export interface WorldState {
   jobs: Job[];
   /** Conveyors and arms, sorted by id. */
   links: Link[];
+  /** Zone controllers' direction and turn count, by zone key. */
+  zones: Record<string, ZoneState>;
   /** Indices into terrain.scenery that building has removed. */
   cleared: number[];
   /** Wear, roads and crowding. Typed arrays; serialised as base64. */
@@ -46,6 +49,8 @@ export interface Derived {
   groundVersion: number;
   /** Power networks and wiring. */
   power: PowerGrid;
+  /** Docks, the hub forecourt and gaps, as zones. */
+  zones: ZoneSet;
 }
 
 export interface Sim {
@@ -59,7 +64,7 @@ export interface Sim {
 }
 
 function emptyState(map: MapDef): WorldState {
-  return { version: STATE_VERSION, tick: 0, rng: SIM.seed, nextId: 1, hub: 0, buildings: [], haulers: [], jobs: [], links: [], cleared: [], ground: createGround(map.size) };
+  return { version: STATE_VERSION, tick: 0, rng: SIM.seed, nextId: 1, hub: 0, buildings: [], haulers: [], jobs: [], links: [], zones: {}, cleared: [], ground: createGround(map.size) };
 }
 
 function buildDerived(sim: Sim) {
@@ -99,7 +104,7 @@ export function simFromState(state: WorldState, map: MapDef = MAP): Sim {
   const terrain = createTerrain(map);
   const sim: Sim = {
     state,
-    d: { terrain, byId: new Map(), index: createIndex(), nav: { size: 0 } as NavGrid, groundVersion: 0, power: createGrid() },
+    d: { terrain, byId: new Map(), index: createIndex(), nav: { size: 0 } as NavGrid, groundVersion: 0, power: createGrid(), zones: createZones() },
     map,
     pending: [],
     results: [],

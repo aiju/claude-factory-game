@@ -8,6 +8,44 @@ line or two.
 Decisions taken where the docs were silent, departures from anything marked
 *suggested*, and tunables changed from the design doc's starting values.
 
+- **M3.6 step 1, dock zones: built, measured, off by default** (`src/sim/zones.ts`, `ZONES` in tunables; `ZONES.docks` switches them on). Save version 8.
+  - **What is built.** Dock zones as derived data, rebuilt when buildings change:
+    - two straight tracks along the front (kerb and one lane out), 4 m either side of one stand each;
+    - a queue line 6 m beyond each gate and one lane further out;
+    - a dead end (kerb track only, in forwards, backed out) where a building closes one end.
+    - Zone state (direction, admissions since the last flip, flip pending) is saved in `WorldState.zones`. What each hauler is doing is saved on it: `zFor` (heading for a zone: which end, and when it joined the queue) and `zIn` (on a track: which track and stand, on the way out or not).
+  - **The controller**:
+    - one direction at a time; the direction flips after 4 admissions, or when the favoured queue is empty, once the zone has drained;
+    - FIFO queues, and a hauler asks on reaching the head of its line;
+    - a stand is taken until its hauler is working, then the next may follow it in;
+    - the way out is part of the claim;
+    - on a track a hauler has right of way and watches only for contact, except someone ahead on its own track;
+    - zone ground costs 5 per metre in planning.
+  - `npm run traffic` reports queued time separately, and stalls no longer include queueing.
+  - **Fixes the first runs needed** (kept):
+    - lining up along the queue line before going in;
+    - "already on the track" also requires facing along it;
+    - an exit counts as done once past the gate;
+    - entering haulers line up on the track's own axis, inside the queue line;
+    - a dead-end exit backs out 3 m past the gate to have room to turn.
+
+  - **Measured.** Parts or smelts in 10 minutes, single runs (`npm run traffic`) or means of 4:
+
+    | | zones off | dock zones on | pass-through near docks (bound) |
+    |---|---|---|---|
+    | M2 chain, 6 haulers | 46 | 0 | 50 |
+    | M2 chain, 12 haulers | 46 | 4 to 8 | 76 |
+    | Two smelters in open ground (`m36-open`), 12 haulers | 197 | 190 | 277 |
+
+  - **Why the M2 chain fails.**
+    - Four of its five docks (both extractors, both smelters) face into one courtyard about 15 m across, so their run-ins and queues overlap.
+    - With 4 m runs and the queue 6 m out: both extractors become dead ends, closed by real buildings at one end. The two smelters either clash with another zone's ground, or become dead ends if clashes are allowed to make them.
+    - Dead ends lock up. The hauler backing out needs room to turn at the mouth, and that is where the next ones queue.
+    - So the assumption that each dock has room for its own zone does not hold for the benchmark layout.
+  - **Why open ground gains nothing.**
+    - In `m36-open` every trip starts or ends at the hub, and the hub has no zone yet. So most of the 277 bound is probably at the hub.
+    - The smelter zones cost about as much as they save. Each track takes a hauler about every 6 to 8 s: a long drive from the queue, stop, 0.6 s of work, pull clear.
+  - The three listed assumptions are not tested yet. Flipping, queue position and near-enough all depend on zones that work.
 - **Traffic, second pass** (Emily: back to M3.5 after M5). Measured first:
   - Ghost check: letting haulers drive through each other gives 53 parts, so driving and docking alone are fine. The cost is all interaction.
   - Timing each dock visit showed the last 8 m into a smelter or extractor dock took 7.3 s, against 3 s for ghosts. A second hauler waited for the first to clear the single lane.

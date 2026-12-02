@@ -122,7 +122,7 @@ Done when: the acceptance numbers there are met, the encounter cases are
 tests, and the back-off and patience timers are gone.
 
 ## M3.6 — Zone controllers
-**Status:** not started
+**Status:** in progress. Step 1 (dock zones) built and measured: they fail on the M2 chain's courtyard and gain nothing yet in open ground, so they are off by default. See `notes.md`. Hub forecourt, the assumptions and gaps not started.
 
 Docks, the hub forecourt and narrow gaps become managed zones: fixed tracks,
 a controller that admits haulers, queues outside. The design, build order,
