@@ -182,52 +182,120 @@ a scheduling problem, and steering rules are the wrong tool for it. (The
 pass-through figures are an upper bound: two haulers cannot really use one
 lane at once.)
 
-**A planner for shared spaces (direction decided; design open).** Not for
-open ground, where the arc layer is enough. For each dock zone, the hub's
-forecourt and each single-lane gap: the space is a resource with a small set
-of fixed, drivable routes through it (in, stand, out), and a controller that
-admits haulers so those routes never conflict in time. Everyone else waits
-at a holding point outside. This subsumes the fixed dock curves below and
-the signals for gaps: they are the same mechanism.
-
-Three cheaper things were tried first and did not help, so do not repeat
-them: parking away from the hub's front, having the dispatcher prefer
-haulers already out, and capping how many haulers are *sent* to one dock.
-None of them schedules movement inside the zone, which is where the loss is.
+**A planner for shared spaces (decided).** Not for open ground, where the
+arc layer is enough. Dock zones, the hub's forecourt and single-lane gaps
+each get a zone controller: see "Zone controllers" below. Three cheaper
+things were tried first and did not help, so do not repeat them: parking away
+from the hub's front, having the dispatcher prefer haulers already out, and
+capping how many haulers are *sent* to one dock. None schedules movement
+inside the zone, which is where the loss is.
 
 A general space-and-time planner for all movement (cooperative pathfinding
-with a reservation table) would also cover these cases without special
-zones. It is not chosen for now: the measurement says it would gain nothing
-on the open road, it needs haulers to keep to timed paths, and it is a much
-larger rewrite. Revisit if zone controllers leave a large gap.
-
-**Single-lane gaps: the first zone to build (decided, not built).** Where two haulers
-cannot pass, local rules cannot work: thirty haulers through a 3 m gap make
-20 parts against 156 for pass-through haulers. This is the job of the
-signals in the design doc:
-
-- Find stretches where the free width between solids is less than two
-  haulers plus margin (about 3.2 m) and longer than one hauler. Recompute
-  when buildings change.
-- Each stretch is a resource with a direction. A hauler asks before entering
-  and is let in if the stretch is empty or already flowing its way, unless
-  the other side has waited too long; then the stretch drains and the
-  direction flips.
-- Haulers refused entry wait at the mouth, clear of it, in a queue.
-- Draw each mouth as a small signal.
-
-**Where the time actually goes.** Even with no traffic at all, about
-three-quarters of a job is spent within 8 m of a dock, and a hauler drives
-roughly twice the straight-line distance there. Fixed, drivable entry and
-exit curves per dock lane (arc, straight, arc; planned once per building,
-not found by steering) would gain more than anything done to traffic. The
-"near enough" rule (load from 3 m away after 4 s) and the short licence to
-clip trees when wedged are symptoms of this and should go when it is done.
+with a reservation table) would also cover these cases. It is not chosen for
+now: the measurement says it would gain nothing on the open road, it needs
+haulers to keep to timed paths, and it is a much larger rewrite. Revisit if
+zone controllers leave a large gap.
 
 Secondary, same piece of code: routes are planned for a point and followed by
 a vehicle. Plan with clearance for the body (about 1 m from footprints), and
 round each corner of the smoothed path to the turning radius, so the path
 itself can be driven without cutting corners into walls.
+
+### Zone controllers (decided)
+
+A zone is a small shared space that haulers do not negotiate in. Inside it
+they follow fixed tracks; a controller decides who is inside; everyone else
+waits in a queue outside. Think of a filling station, or a level crossing.
+
+**Tracks.** A track is a fixed, drivable line through the zone (straights
+and arcs no tighter than the turning circle), computed when the zone is
+made, not found by steering. It runs gate → stand(s) → gate. A stand is
+where a hauler stops to load or unload. One hauler per track segment.
+
+**Flow.** A zone has a current direction. Every hauler inside travels that
+way, on parallel tracks, so nobody meets head-on and nobody has to back out.
+The direction may flip only when the zone is empty.
+
+**Admission.** A hauler bound for a zone drives to the queue at the gate it
+would enter by and asks. It is let in when a track in the current direction
+is free as far as a free stand (or, with no stands, right through). With
+several free, it takes the one nearest the building, and the stand furthest
+along. Its whole run to the stand is claimed at once and released behind it
+as its tail clears, so a second hauler may follow it in. After working it
+runs out to the exit gate without asking again: the way out was part of the
+claim.
+
+**Turns.** While haulers are queued at both ends, the direction flips after
+a fixed number of admissions (start with four) or when the favoured queue is
+empty, whichever comes first; the zone drains, then the other end goes.
+
+**Queues.** Each gate has a queue line: single file, beyond the end of the
+tracks, set one lane further out from the building than the outermost track,
+so haulers leaving by that gate pass inside it. A queued hauler is not stuck
+and must say so (a field on the hauler), so that reports and the eyes can
+tell queueing from stalling.
+
+**Right of way.** A hauler on a track has right of way over everything that
+is not. Zone ground costs enough in route planning that nothing passes
+through a zone it is not visiting. Inside, haulers follow the track and only
+watch for actual contact.
+
+**The three kinds of zone:**
+
+- **Dock zone**, one per building with a dock. Two tracks parallel to the
+  building's front, at the kerb and one lane out, each with one stand in
+  front of the trays; gates at both ends of a straight run-in (what
+  `setAlongsidePath` finds per trip today, fixed once). If a neighbour
+  blocks one end, the zone is a dead end: one track, driven in forwards and
+  backed out, one hauler at a time. Packing buildings tightly therefore
+  costs dock throughput, which is a fair trade for the player to see.
+- **Hub forecourt.** The same, with the hub's three rows as tracks and two
+  stands in series on each. Parking leaves the forecourt: bays go down the
+  hub's sides and behind it, and each of those rows is its own small
+  dead-end zone, so a hauler reversing into a bay never crosses the rows.
+  (Today's longest stalls, 10 to 40 s, are haulers trying to reverse into
+  the bays down the hub's side; fixed tracks into each bay should end them.)
+- **Gap**, found from the nav grid whenever buildings change: a stretch
+  where the free width is under two haulers plus margin (about 3.2 m) and
+  which has exactly two mouths. One track down the middle, no stands, gates
+  at the mouths, queues to the right of each mouth. A narrow region with any
+  other number of mouths admits one hauler at a time. Routes that cross a
+  gap are split into: to the queue, through on the track, onwards.
+
+**State.** What a hauler is doing in a zone (which zone, track, direction,
+how far, or its place in a queue) is stored on the hauler; controllers are
+rebuilt from that on load. Zones themselves are derived from buildings and
+the nav grid.
+
+**Build order.** Dock zones and the hub first: that is where the yard loses
+its output. Gaps second: same controller, plus detection and route
+splitting. Draw nothing new yet; markings and signals are a later visual
+pass.
+
+**Acceptance** (`npm run traffic`; add queued time to its report, and do not
+count queueing as stalling):
+
+| M2 chain, 10 minutes | Now | Target | Pass-through near docks (upper bound) |
+|---|---|---|---|
+| 6 haulers | 46 parts | no fewer | 50 |
+| 12 haulers | 46 | at least 62 | 76 |
+| 20 haulers | 52 | at least 65 | 76 |
+
+- No hauler stalled (stopped, not queued, not working) for over 10 s at any
+  of those sizes, and no squeezes.
+- The encounter tests still pass.
+- Then, with gaps: thirty haulers through the 3 m gap make at least 60 parts
+  (20 now).
+- `npm run traffic -- m2 12 --pass=docks` (or `road`, `all`) reproduces the
+  upper bounds, by letting haulers pass through each other in those places.
+
+**Untested assumptions, to check by measurement rather than take on
+trust:** that a flipping direction beats a fixed one-way zone (a fixed one
+is simpler and was slower before controllers existed; try both); that
+queues placed one lane out do not obstruct the gate; that the "near enough"
+rule and the licence to clip trees can be deleted once tracks exist. If the
+targets are missed, report which of these failed rather than adding
+exceptions.
 
 ### Dispatch (decided)
 

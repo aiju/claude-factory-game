@@ -121,6 +121,18 @@ acceptance numbers are under "Hauler movement and traffic" in
 Done when: the acceptance numbers there are met, the encounter cases are
 tests, and the back-off and patience timers are gone.
 
+## M3.6 — Zone controllers
+**Status:** not started
+
+Docks, the hub forecourt and narrow gaps become managed zones: fixed tracks,
+a controller that admits haulers, queues outside. The design, build order,
+acceptance numbers and the assumptions to test are under "Zone controllers"
+in `architecture.md`.
+
+Done when: the acceptance table there is met for docks and the hub, then for
+gaps; the "near enough" rule and the licence to clip trees are gone or their
+survival is explained; queueing is reported separately from stalling.
+
 ## M4 — Hardening
 **Status:** done, awaiting design review (`npm run shots -- m4-links m4-links-close m4-fading m4-arm m4-cross m4-logistics`)
 

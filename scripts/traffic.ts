@@ -3,13 +3,22 @@
 //
 //   npm run traffic                 the M2 chain with 1, 6 and 12 haulers
 //   npm run traffic -- m3-gap 30    a named scenario and a fleet size
+//   npm run traffic -- m2 12 --pass=docks
+//
+// --pass lets haulers drive through each other in one kind of place, to show
+// how much output is lost there: `docks` (within 8 m of where a hauler is
+// going or has just left), `road` (everywhere else) or `all`. These are upper
+// bounds on what any traffic scheme could recover, not targets to match.
 
 import { SCENARIOS } from '../src/debug/scenarios';
 import { TICK_RATE } from '../src/data/tunables';
 import { exec } from '../src/sim/commands';
 import { createSim, step } from '../src/sim/world';
 
-function report(scenario: string, fleet: number, minutes = 10) {
+type Pass = 'none' | 'docks' | 'road' | 'all';
+const NEAR_DOCK = 8;
+
+function report(scenario: string, fleet: number, pass: Pass = 'none', minutes = 10) {
   const sim = createSim();
   for (const c of SCENARIOS[scenario]()) exec(sim, c);
   const st = sim.state;
@@ -19,7 +28,20 @@ function report(scenario: string, fleet: number, minutes = 10) {
   const since = new Map<number, { t: number; x: number; z: number }>();
   const stalls: { s: number; x: number; z: number; near: boolean }[] = [];
   const ticks = minutes * 60 * TICK_RATE;
+  const left = new Map<number, [number, number]>();
   for (let t = 0; t < ticks; t++) {
+    if (pass !== 'none') {
+      for (const h of st.haulers) {
+        if (h.mode === 'loading' || h.mode === 'unloading' || h.mode === 'idle') left.set(h.id, [h.x, h.z]);
+        const n = h.path.length;
+        const toEnd = n ? Math.hypot(h.path[n - 2] - h.x, h.path[n - 1] - h.z) : 0;
+        const l = left.get(h.id);
+        const nearDock = toEnd < NEAR_DOCK || (l !== undefined && Math.hypot(l[0] - h.x, l[1] - h.z) < NEAR_DOCK);
+        // A hauler that is squeezing ignores other haulers; keep it that way where asked.
+        if (pass === 'all' || (pass === 'docks') === nearDock) h.squeeze = 1000;
+        else if (h.squeeze > 100) h.squeeze = 1;
+      }
+    }
     step(sim);
     for (const h of st.haulers) {
       if (h.mode === 'idle' || h.mode === 'loading' || h.mode === 'unloading' || h.path.length === 0 || h.hold > 0) continue;
@@ -27,7 +49,7 @@ function report(scenario: string, fleet: number, minutes = 10) {
       if (h.speed > 3) fast++;
       if (h.man === 'shunt') shunt++;
       if (h.man === 'pivot') pivot++;
-      if (h.squeeze > 0) squeeze++;
+      if (pass === 'none' && h.squeeze > 0) squeeze++;
       const s0 = since.get(h.id);
       if (h.speed < 0.05) {
         stopped++;
@@ -43,13 +65,15 @@ function report(scenario: string, fleet: number, minutes = 10) {
   const pc = (n: number) => `${((100 * n) / Math.max(1, road)).toFixed(0)}%`;
   const total = (l: typeof stalls) => `${l.length} (${l.reduce((a, s) => a + s.s, 0).toFixed(0)} s)`;
   const odo = st.haulers.reduce((a, h) => a + h.odo, 0) / st.haulers.length;
-  console.log(`\n${scenario}, ${fleet} haulers, ${minutes} min: ${hub.store?.part?.n ?? 0} parts, ${odo.toFixed(0)} m driven each`);
+  console.log(`\n${scenario}, ${fleet} haulers, ${minutes} min${pass === 'none' ? '' : `, passing through each other: ${pass}`}: ${hub.store?.part?.n ?? 0} parts, ${odo.toFixed(0)} m driven each`);
   console.log(`  road time: at speed ${pc(fast)}, stopped ${pc(stopped)}, shunting ${pc(shunt)}, pivoting ${pc(pivot)}, squeezing ${pc(squeeze)}`);
   console.log(`  stalls ≥ 1.5 s: ${total(stalls)}; alone ${total(stalls.filter((s) => !s.near))}; longer than 10 s ${total(stalls.filter((s) => s.s > 10))}`);
   const worst = stalls.sort((a, b) => b.s - a.s).slice(0, 5).map((s) => `${s.s.toFixed(0)} s at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`);
   if (worst.length) console.log(`  worst: ${worst.join('; ')}`);
 }
 
-const [scenario, fleet] = process.argv.slice(2);
-if (scenario) report(scenario, Number(fleet ?? 6));
-else for (const n of [1, 6, 12]) report('m2', n);
+const args = process.argv.slice(2);
+const pass = (args.find((a) => a.startsWith('--pass='))?.slice(7) ?? 'none') as Pass;
+const [scenario, fleet] = args.filter((a) => !a.startsWith('--'));
+if (scenario) report(scenario, Number(fleet ?? 6), pass);
+else for (const n of [1, 6, 12]) report('m2', n, pass);

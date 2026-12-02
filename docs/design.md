@@ -45,7 +45,10 @@ goods); until then it is a sandbox for exploring the systems.
 Placed with free position and rotation. Each has:
 
 - **Footprint** — an oriented rectangle (or a few). Buildings may touch.
-- **Dock** — one small apron at the front where haulers load and unload.
+- **Dock** — the strip in front where haulers load and unload. Haulers
+  pull through it along the kerb, two abreast, in at one end and out at the
+  other, and queue outside when it is full. A dock hemmed in at one end
+  still works, but slowly: haulers must back out.
   Invariant: every dock stays reachable from the hub. A placement that would
   break this is refused, with the reason shown on the ghost.
 - **Sockets** — neutral attach points around the other sides. A socket becomes
