@@ -13,13 +13,15 @@ export interface LinkTypeDef {
    *  item at a time. */
   speed: number;
   spacing: number;
+  /** Power drawn while carrying anything. */
+  power: number;
 }
 
 export const LINK_TYPES: Record<LinkTypeId, LinkTypeDef> = {
   // About 1.2 items/s: speed is set from the length when the arm is placed.
-  arm: { id: 'arm', name: 'Arm', minReach: 0, maxReach: 3, speed: 0, spacing: 0 },
+  arm: { id: 'arm', name: 'Arm', minReach: 0, maxReach: 3, speed: 0, spacing: 0, power: 1 },
   // 2 items/s.
-  conveyor: { id: 'conveyor', name: 'Conveyor', minReach: 3, maxReach: 60, speed: 1.0, spacing: 0.5 },
+  conveyor: { id: 'conveyor', name: 'Conveyor', minReach: 3, maxReach: 60, speed: 1.0, spacing: 0.5, power: 2 },
 };
 
 export const LINK = {

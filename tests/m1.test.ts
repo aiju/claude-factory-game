@@ -3,7 +3,7 @@ import { MAP } from '../src/data/map';
 import { validatePlacement } from '../src/sim/build';
 import { exec } from '../src/sim/commands';
 import { createSim, deserialise, run, serialise, step, submit } from '../src/sim/world';
-import { b, must } from './helpers';
+import { b, must, powerUp } from './helpers';
 
 const ore = MAP.deposits.find((d) => d.item === 'ore')!;
 
@@ -49,6 +49,7 @@ describe('M1: production', () => {
   it('extractor fills its output tray and then blocks', () => {
     const sim = createSim();
     const id = must(sim, { type: 'place', building: 'extractor', x: ore.x, z: ore.z, rot: 0 });
+    powerUp(sim, id);
     // Haulers would empty it; this test is about the building alone.
     sim.state.haulers.length = 0;
     run(sim, 30 * 2 * 3 + 2);
@@ -63,6 +64,7 @@ describe('M1: production', () => {
     const sim = createSim();
     sim.state.haulers.length = 0;
     const id = must(sim, { type: 'place', building: 'smelter', x: 150, z: 140, rot: 0.3 });
+    powerUp(sim, id);
     run(sim, 5);
     expect(b(sim, id).status).toBe('starved');
     expect(b(sim, id).missing).toBe('ore');
@@ -79,6 +81,7 @@ describe('M1: production', () => {
     const sim = createSim();
     sim.state.haulers.length = 0;
     const id = must(sim, { type: 'place', building: 'fabricator', x: 150, z: 140, rot: 0 });
+    powerUp(sim, id);
     expect(b(sim, id).recipe).toBe('part');
     must(sim, { type: 'debugFill', id });
     step(sim);

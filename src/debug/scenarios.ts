@@ -55,6 +55,23 @@ export const SCENARIOS: Record<string, () => Command[]> = {
     { type: 'place', building: 'fabricator', x: 128, z: 112, rot: 180 * D },
     { type: 'debugStock', item: 'ore', n: 400 },
   ],
+  /**
+   * M5: eight smelters behind the hub, more than it can power. Kept fed and
+   * emptied by hand, without haulers, so the picture is about power alone.
+   */
+  'm5-brownout': () => [0, 1, 2, 3, 4, 5, 6, 7].map((k): Command => ({ type: 'place', building: 'smelter', x: 107 + k * 6, z: 114, rot: Math.PI })),
+  /** M5: as m5-brownout, with a coal-fed generator beside the hub. */
+  'm5-generator': () => [...SCENARIOS['m5-brownout'](), { type: 'place', building: 'generator', x: 140, z: 140, rot: 0 }],
+  /** M5: a smelter out of reach and unpowered, another reached by a line of pylons. */
+  'm5-pylons': () => [
+    { type: 'place', building: 'smelter', x: 100, z: 142, rot: 0 },
+    { type: 'place', building: 'pylon', x: 110, z: 136, rot: 0 },
+    { type: 'place', building: 'pylon', x: 108, z: 160, rot: 0 },
+    { type: 'place', building: 'pylon', x: 104, z: 184, rot: 0 },
+    { type: 'place', building: 'smelter', x: 114, z: 190, rot: 0 },
+    { type: 'place', building: 'smelter', x: 140, z: 160, rot: 0 },
+    { type: 'debugStock', item: 'ore', n: 500 },
+  ],
 };
 
 /** Links made after a scenario's buildings, by index into the ids it placed. */
@@ -87,7 +104,7 @@ export function gapScenario(gapX = 136, gapW = 3, extraHaulers = 24): Command[] 
 export function runScenario(game: Game, name: string) {
   const make = SCENARIOS[name];
   if (!make) return;
-  if (name === 'm1') game.sim.state.haulers.length = 0;
+  if (name === 'm1' || name === 'm5-brownout' || name === 'm5-generator') game.sim.state.haulers.length = 0;
   if (name === 'm2-small') game.sim.state.haulers.length = 2;
   const ids: number[] = [];
   for (const cmd of make()) {
@@ -103,6 +120,17 @@ export function runScenario(game: Game, name: string) {
     game.sim.state.haulers.length = 4;
   }
   if (name === 'm4') game.warp(30 * 360);
+  if (name === 'm5-brownout' || name === 'm5-generator') {
+    // A minute or so of work, topping up and emptying by hand every few seconds.
+    for (let k = 0; k < 25; k++) {
+      for (const id of ids) {
+        game.command({ type: 'debugFill', id });
+        game.command({ type: 'debugClearOutputs', id });
+      }
+      game.warp(30 * 3);
+    }
+    for (const id of ids) game.command({ type: 'debugFill', id });
+  }
   for (const [a, b] of SCENARIO_LINKS[name] ?? []) {
     const r = game.command({ type: 'link', from: ids[a], to: ids[b] });
     if (!r.ok) console.warn(`scenario ${name}: link refused: ${r.reason}`);

@@ -92,6 +92,8 @@ button.on .key { color: #f3efe6; border-color: rgba(243, 239, 230, 0.4); }
   background: var(--fault); color: #fff; border-radius: 4px; padding: 2px 7px; font-size: 12px;
   white-space: nowrap; pointer-events: none;
 }
+.ghost-label.note { background: var(--text); color: #f3efe6; }
+.info .warn { color: #b07a0e; font-weight: 600; }
 .toast {
   position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
   background: var(--text); color: #f3efe6; border-radius: 4px; padding: 5px 10px;

@@ -10,6 +10,7 @@ import { CameraRig, type CamPose } from './render/camera-rig';
 import { GhostView } from './render/ghost';
 import { GroundView } from './render/ground-view';
 import { LogisticsView } from './render/logistics';
+import { PowerView } from './render/power-view';
 import { createSceneRig } from './render/scene';
 import { createTerrainMesh } from './render/terrain-mesh';
 import { WorldView } from './render/world-view';
@@ -33,7 +34,7 @@ game.beforeTick = () => {
   view.haulers.snapshot();
   view.links.snapshot();
 };
-const ghost = new GhostView(game.sim);
+const ghost = new GhostView(game.sim, (t) => view.template(t).wireAt);
 rig.scene.add(ghost.group);
 
 const start: CamPose = {
@@ -56,9 +57,11 @@ if (params.has('noedge') || embed?.edgeScroll === false) controls.edgeScroll = f
 tools = new Tools(canvas, game, camRig, view, ghost);
 const ground = new GroundView(game.sim, rig.scene);
 const logistics = new LogisticsView(game.sim, rig.scene);
-const hud = new Hud(game, tools, ghost, rig.camera, ground, logistics);
+const power = new PowerView(game.sim, rig.scene);
+const hud = new Hud(game, tools, ghost, rig.camera, ground, logistics, power);
 if (params.has('traffic')) hud.toggleTraffic(true);
 if (params.has('logistics')) hud.toggleLogistics(true);
+if (params.has('power')) hud.togglePower(true);
 
 /** Start over with a fresh map and a scenario ('' for an empty map). */
 function loadScenario(name: string) {
@@ -69,6 +72,7 @@ function loadScenario(name: string) {
   ghost.setSim(game.sim);
   ground.setSim(game.sim);
   logistics.setSim(game.sim);
+  power.setSim(game.sim);
   tools!.setTool({ kind: 'select' });
   tools!.select(null);
   Object.assign(camRig.goal, start);
@@ -91,6 +95,7 @@ function render(dt: number, gameDt: number) {
   view.update(alpha, gameDt);
   ground.update(dt);
   logistics.update(dt);
+  power.update(dt);
   rig.updateShadow(camRig.target, d);
   rig.renderer.render(rig.scene, rig.camera);
   hud.update(dt);

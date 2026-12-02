@@ -42,6 +42,8 @@ export interface Building {
   missing: ItemId | null;
   /** Total crafts completed, for display and tests. */
   made: number;
+  /** Share of the power it wants that its network can give: 1 full, 0 none. */
+  power: number;
 }
 
 export type HaulerMode =

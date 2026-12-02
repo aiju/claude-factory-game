@@ -261,3 +261,11 @@ export const HEAD = {
   speed: 5,
   smoothing: 7,
 };
+
+/** Power networks (design doc, "Power"). Supply and demand are in data/buildings.ts and data/links.ts. */
+export const POWER = {
+  /** Buildings within this of each other, or of a pylon, are wired together, metres (footprint to footprint). */
+  reach: 12,
+  /** Pylons within this of each other are wired together, metres. */
+  pylonReach: 30,
+};

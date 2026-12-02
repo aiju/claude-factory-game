@@ -8,6 +8,7 @@ import { indexAdd, indexRemove, validatePlacement } from './build';
 import { addHaulers, cancelJobsFor, repathBlocked } from './haul';
 import { clearScenery, navAddBuilding, navRemoveBuilding } from './nav';
 import { addLink, planLink, removeLink } from './links';
+import { tickPower } from './power';
 import { applyRecipe, pruneOutputs } from './prod';
 import type { Building } from './types';
 import type { Sim } from './world';
@@ -44,6 +45,7 @@ export function newBuilding(sim: Sim, type: BuildingTypeId, x: number, z: number
     status: 'idle',
     missing: null,
     made: 0,
+    power: 1,
   };
 }
 
@@ -53,6 +55,8 @@ export function addBuilding(sim: Sim, b: Building) {
   indexAdd(sim.d.index, b);
   clearScenery(sim, b);
   navAddBuilding(sim, b);
+  sim.d.power.dirty = true;
+  tickPower(sim);
 }
 
 export function exec(sim: Sim, cmd: Command): CommandResult {
@@ -80,6 +84,8 @@ export function exec(sim: Sim, cmd: Command): CommandResult {
       sim.d.byId.delete(b.id);
       sim.state.buildings.splice(sim.state.buildings.indexOf(b), 1);
       navRemoveBuilding(sim, b);
+      sim.d.power.dirty = true;
+      tickPower(sim);
       return { ok: true };
     }
     case 'link': {

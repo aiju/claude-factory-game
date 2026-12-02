@@ -8,6 +8,20 @@ line or two.
 Decisions taken where the docs were silent, departures from anything marked
 *suggested*, and tunables changed from the design doc's starting values.
 
+- **Power** (`src/sim/power.ts`; numbers in `src/data/buildings.ts`, `src/data/links.ts` and `POWER` in tunables). Save version 6. (M5)
+  - Wiring: two buildings are wired if their footprints are within 12 m of each other. A pylon reaches 12 m to a building and 30 m to another pylon. Networks are union-find over that graph, rebuilt when anything is placed or removed. The wires drawn are the shortest set that joins each network (a minimum spanning forest), from a small insulator post on each building.
+  - Supply: the hub gives 30 all the time, and a generator gives 20 while burning (1 coal per 10 s).
+  - Demand, only while working: extractor 4, smelter 5, fabricator 6. A conveyor draws 2 and an arm 1 while carrying anything, from its source's network.
+  - What this means on the M2 chain: it draws 24 when everything works, so it fits on the hub alone. Its four conveyors bring it to 32, just over.
+  - Brownout: each network's share is min(1, supply / demand), applied as a speed factor to its buildings and to links leaving them. A generator burns at full speed whatever its network.
+  - A building whose network has no supply at all shows Unpowered whatever else is the matter, and does nothing.
+  - Lights: windows and power lights dim with the share and flicker a little in a brownout. They go dark with no supply. The hub's are always lit.
+  - Generator and pylon are now buildable: keys 4 and 5. **The link tool moves from 4 to C.**
+  - A pylon is a 0.8 m footprint. Like any building it is padded for haulers and refused if it would cut a dock off from the hub.
+  - Power overlay (P): the outer edge of each network's 12 m reach, cyan when it has enough, yellow in a brownout, red with no supply. Pylon-to-pylon reach is drawn dashed.
+  - While placing: cyan lines to whatever the ghost would be wired to, and a note ("No power within reach here. A pylon can bring it.") for something that would be unpowered. It is a note, not a refusal.
+  - The info bar shows the hub's network as demand / supply, in amber when short. A building's panel shows what it uses or supplies, and its network's totals.
+  - Tests that placed buildings away from the hub now wire them up with pylons (`powerUp` in `tests/helpers.ts`). The M4 road-fade bound went from 40% to 50%, since that chain now runs in a slight brownout.
 - **Smoother road edges** (Emily: roads looked "very Bresenham"). Drawing only; the sim still decides road and track per 1 m cell.
   - The shader used to get an on/off value per cell, so edges stepped along diagonals and lone road cells showed as beads.
   - It now gets a value that is continuous in wear but steps at each cell's level. It reads it with a bicubic (B-spline) lookup, nudged up to 0.45 m by noise so edges wander a little.
@@ -106,6 +120,12 @@ Decisions taken where the docs were silent, departures from anything marked
 Taste-heavy or foundational questions. State the provisional choice you went
 with so work is not blocked.
 
+- **Power numbers and feel.** (M5) Provisional, open to change:
+  - Demand: extractor 4, smelter 5, fabricator 6; conveyor 2 and arm 1 while carrying. Supply: hub 30. The hub covers the M2 chain but not its conveyors as well. The design doc gives only the generator's 20.
+  - Is "Unpowered beats every other status" right? It hides "Starved" on a building that has neither.
+  - A brownout is only shown by dimmer, flickering windows, which is hard to see from a distance. Something on the lamp, or slower smoke, might read better.
+  - Wires run straight between insulator posts and can pass over or through a building between them.
+- **Haulers jam when many docks face the same short stretch.** In a test layout (eight smelters in a row behind the hub, 12 haulers) all of them knotted at one end within a few minutes. This is the M3.5 traffic problem; the power screenshots feed buildings by hand instead. (M5)
 - **How should links look and be chosen?** (M4) Provisional choices, open to change:
   - conveyors are dark box-frame belts on single posts, with orange housings where they meet a building;
   - an arm is a pedestal with two limbs (one hull white, one logistics orange);

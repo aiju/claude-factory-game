@@ -79,6 +79,12 @@ export function tickBuilding(b: Building, rate = 1) {
     b.status = 'idle';
     return;
   }
+  // No power at all: nothing moves, whatever else is the matter.
+  if (BUILDINGS[b.type].power && rate <= 0) {
+    b.status = 'unpowered';
+    b.missing = null;
+    return;
+  }
   const r = RECIPES[b.recipe];
   if (b.crafting) {
     b.progress += rate;

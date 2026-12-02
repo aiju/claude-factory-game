@@ -132,7 +132,7 @@ haulers and the road beneath it fades; two adjacent buildings can be joined by
 an arm; conveyors can cross.
 
 ## M5 — Power
-**Status:** not started
+**Status:** done, awaiting design review (`npm run shots -- m5-brownout m5-generator m5-generator-close m5-pylons m5-power`)
 
 Generator, pylon, automatic wiring, networks, brownout, power overlay,
 unpowered and brownout status on buildings.

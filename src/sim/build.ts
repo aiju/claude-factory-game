@@ -181,9 +181,11 @@ export function validatePlacement(sim: Sim, type: BuildingTypeId, x: number, z: 
   const link = linkInTheWay(sim, body) ?? (dock ? linkInTheWay(sim, dock) : null);
   if (link) return { ok: false, reason: link };
 
-  if (dock) {
-    const probe = { id: -1, type, x, z, rot } as Building;
-    const reach = reachabilityProblem(sim, type, x, z, rot, dockPoint(probe, 0));
+  // Even without a dock of its own (a pylon), it mustn't cut others off.
+  const hub = sim.d.byId.get(sim.state.hub);
+  const own = dock ? dockPoint({ id: -1, type, x, z, rot } as Building, 0) : hub ? dockPoint(hub, 0) : null;
+  if (own) {
+    const reach = reachabilityProblem(sim, type, x, z, rot, own);
     if (reach) return { ok: false, reason: reach };
   }
 

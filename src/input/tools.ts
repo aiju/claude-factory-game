@@ -10,6 +10,7 @@ import { pickGround, screenRay } from '../render/picking';
 import type { WorldView } from '../render/world-view';
 import { buildingAt, validatePlacement } from '../sim/build';
 import { planLink } from '../sim/links';
+import { poweredAt, wiresFor } from '../sim/power';
 import { isTyping } from './camera-controls';
 import { snapPose, type Pose } from './snap';
 
@@ -23,6 +24,8 @@ export interface ToolState {
   pose: Pose | null;
   valid: boolean;
   reason: string;
+  /** Placement: something worth knowing that doesn't stop it (no power here). */
+  note: string;
   /** Link tool: the building a link starts from, and where to show its refusal. */
   linkFrom: number | null;
   labelAt: { x: number; y: number } | null;
@@ -32,7 +35,7 @@ export interface ToolState {
 }
 
 export class Tools {
-  st: ToolState = { tool: { kind: 'select' }, selected: null, hover: null, pose: null, valid: false, reason: '', linkFrom: null, labelAt: null, hoverLink: null, selectedLink: null };
+  st: ToolState = { tool: { kind: 'select' }, selected: null, hover: null, pose: null, valid: false, reason: '', note: '', linkFrom: null, labelAt: null, hoverLink: null, selectedLink: null };
   /** Link tool: dragging from a building (released elsewhere makes the link). */
   private linkDrag = false;
   /** Raw (unsnapped) rotation for placement; R and right-drag change it. */
@@ -201,6 +204,10 @@ export class Tools {
     this.st.valid = v.ok;
     this.st.reason = v.ok ? '' : v.reason;
     this.ghost.show(type, pose.x, pose.z, pose.rot, v.ok);
+    const sim = this.game.sim;
+    this.ghost.showWires(type, pose.x, pose.z, pose.rot, v.ok ? wiresFor(sim, type, pose.x, pose.z, pose.rot) : []);
+    const needs = BUILDINGS[type].power !== undefined || type === 'pylon';
+    this.st.note = v.ok && needs && !poweredAt(sim, type, pose.x, pose.z, pose.rot) ? 'No power within reach here. A pylon can bring it.' : '';
     this.onChange();
   }
   private anchor: { x: number; z: number } | null = null;
@@ -297,7 +304,7 @@ export class Tools {
       this.setTool(this.st.tool.kind === 'demolish' ? { kind: 'select' } : { kind: 'demolish' });
       return;
     }
-    if (e.key === '4') {
+    if (e.code === 'KeyC') {
       this.setTool(this.st.tool.kind === 'link' ? { kind: 'select' } : { kind: 'link' });
       return;
     }

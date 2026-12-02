@@ -12,6 +12,7 @@ import { ITEM_STACK_HEIGHT, itemMaterial, makeItemGeometry } from './items';
 import { kitMaterial } from './kit';
 import { HaulerView } from './haulers';
 import { LinkView } from './links';
+import { WireView } from './wires';
 import { buildModel, type BuildingModel, type TraySpot } from './models';
 import { PALETTE } from './palette';
 import { SceneryView } from './scenery';
@@ -78,6 +79,7 @@ export class WorldView {
   readonly scenery: SceneryView;
   readonly haulers: HaulerView;
   readonly links: LinkView;
+  readonly wires: WireView;
   private time = 0;
   /** Building id under selection, for a highlight. */
   selected: number | null = null;
@@ -93,6 +95,8 @@ export class WorldView {
     this.haulers = new HaulerView(sim, this.group);
     this.links = new LinkView(sim);
     this.group.add(this.links.group);
+    this.wires = new WireView(sim, (t) => this.template(t));
+    this.group.add(this.wires.group);
   }
 
   setSim(sim: Sim) {
@@ -101,6 +105,7 @@ export class WorldView {
     this.sim = sim;
     this.haulers.setSim(sim);
     this.links.setSim(sim);
+    this.wires.setSim(sim);
     this.scenery.setSim(sim);
     this.smoke.clear();
   }
@@ -159,6 +164,7 @@ export class WorldView {
     }
     this.haulers.update(alpha, dt, this);
     this.links.update(alpha, dt, this);
+    this.wires.update();
     for (const it of this.items.values()) it.end();
     this.smoke.update(dt);
     this.updateOutline();
@@ -191,8 +197,11 @@ export class WorldView {
     const t = this.time;
     const phase = b.recipe && b.crafting ? Math.min(1, (b.progress + alpha) / craftTicks(RECIPES[b.recipe])) : 0;
 
-    // Windows: lit while powered (always, until power exists).
-    m.windows.emissiveIntensity = 0.9;
+    // Windows and power lights: full when its network has enough, dimmed and
+    // flickering in a brownout, dark with no power at all. The hub makes its own.
+    const p = b.type === 'hub' ? 1 : b.power;
+    const flicker = p < 1 && p > 0 ? 0.9 + 0.1 * Math.sin(t * 13 + b.id * 1.7) * Math.sin(t * 5.3 + b.id) : 1;
+    m.windows.emissiveIntensity = p <= 0 ? 0 : 0.9 * (0.3 + 0.7 * p) * flicker;
 
     // Lamp: amber blinking when starved, steady when blocked, off otherwise.
     let lamp = 0;
@@ -226,6 +235,8 @@ export class WorldView {
       const p = f < 0.18 ? f / 0.18 : f < 0.3 ? 1 : Math.max(0, 1 - (f - 0.3) / 0.5);
       ram.position.y = ram.userData.baseY - (b.crafting ? p * p * 0.68 : 0);
     }
+    const fan = m.parts.fan;
+    if (fan && b.status === 'working') fan.rotation.y += dt * 9;
     const dish = m.parts.dish;
     if (dish) {
       const target = busy ? 0.35 : 0;

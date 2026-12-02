@@ -6,7 +6,7 @@ import { exec } from '../src/sim/commands';
 import { checkReservations } from '../src/sim/haul';
 import { planLink, sockets } from '../src/sim/links';
 import { createSim, deserialise, hubOf, run, serialise, type Sim } from '../src/sim/world';
-import { b, must } from './helpers';
+import { b, must, powerUp } from './helpers';
 
 const D = Math.PI / 180;
 
@@ -82,6 +82,8 @@ describe('M4: links', () => {
     // A smelter with its right side facing an extractor's left side, 2 m apart.
     const ex = must(sim, { type: 'place', building: 'extractor', x: 152, z: 104, rot: 0 });
     const sm = must(sim, { type: 'place', building: 'smelter', x: 152 - 2 - 2 - 2.5, z: 104, rot: 0 });
+    powerUp(sim, sm);
+    powerUp(sim, ex);
     const plan = planLink(sim, ex, sm);
     expect(plan.ok && plan.type).toBe('arm');
     must(sim, { type: 'link', from: ex, to: sm });
@@ -192,7 +194,10 @@ describe('M4: links', () => {
       busyAfter += sim.state.haulers.filter((h) => h.job !== null).length;
     }
     expect(roadBefore).toBeGreaterThan(50);
-    expect(roadCells(sim)).toBeLessThan(roadBefore * 0.4);
+    // What stays road is the fabricator-to-hub run, which haulers still drive
+    // with parts. (Since M5 the chain plus four conveyors also slightly
+    // outdraws the hub's power, so it runs a little slower.)
+    expect(roadCells(sim)).toBeLessThan(roadBefore * 0.5);
     expect(busyAfter).toBeLessThan(busyBefore * 0.5);
     expect(hubOf(sim).store!.part!.n).toBeGreaterThan(30);
     expect(HAULER.capacity).toBeGreaterThan(0);

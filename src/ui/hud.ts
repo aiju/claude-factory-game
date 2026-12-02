@@ -10,6 +10,8 @@ import type { Tools } from '../input/tools';
 import type { GhostView } from '../render/ghost';
 import type { GroundView } from '../render/ground-view';
 import type { LogisticsView } from '../render/logistics';
+import type { PowerView } from '../render/power-view';
+import { netOf } from '../sim/power';
 import { LINK_TYPES } from '../data/links';
 import { carries, linkFed } from '../sim/links';
 import { lowerName } from '../sim/build';
@@ -85,6 +87,7 @@ export class Hud {
     private camera: THREE.Camera,
     private ground: GroundView,
     private logistics: LogisticsView,
+    private power: PowerView,
   ) {
     this.buildTime();
     this.buildBar();
@@ -127,6 +130,7 @@ export class Hud {
       ['m4', 'Mine chain on conveyors'],
       ['m4-cross', 'Crossing conveyors'],
       ['m4-arm', 'An arm'],
+      ['m5-pylons', 'Pylons, and a smelter out of reach'],
       ['m1', 'One of each, filled by hand'],
     ]) {
       const o = el('option', '', sel);
@@ -148,16 +152,17 @@ export class Hud {
         <dt>Pan</dt><dd>WASD, arrow keys or middle-drag</dd>
         <dt>Zoom</dt><dd>Mouse wheel</dd>
         <dt>Rotate</dt><dd>Q / E or right-drag</dd>
-        <dt>Build</dt><dd>1 extractor (on a deposit), 2 smelter, 3 fabricator</dd>
-        <dt>Link</dt><dd>4, then drag from one building to another: a conveyor, or an arm if they are close</dd>
+        <dt>Build</dt><dd>1 extractor (on a deposit), 2 smelter, 3 fabricator, 4 generator, 5 pylon</dd>
+        <dt>Link</dt><dd>C, then drag from one building to another: a conveyor, or an arm if they are close</dd>
         <dt>Rotate building</dt><dd>R or right-drag while placing; Shift places without snapping</dd>
         <dt>Select</dt><dd>Click a building; Esc to clear</dd>
         <dt>Demolish</dt><dd>X, then click</dd>
-        <dt>Overlays</dt><dd>T traffic, L logistics</dd>
+        <dt>Overlays</dt><dd>T traffic, L logistics, P power</dd>
         <dt>Speed</dt><dd>Space pauses; + and − change speed</dd>
       </dl>
       <p>Haulers carry everything by themselves. Busy routes wear into tracks, then roads.
-      A link takes a flow off the haulers. Select the hub to add haulers.</p>`;
+      A link takes a flow off the haulers. Buildings within 12 m of each other share power;
+      pylons carry it further. Select the hub to add haulers.</p>`;
     this.help.hidden = true;
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyH' && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target as HTMLElement).tagName !== 'INPUT') this.toggleHelp();
@@ -203,7 +208,7 @@ export class Hud {
       };
     }
     const lk = el('button', '', this.bar);
-    lk.innerHTML = `<span class="key">4</span>Link`;
+    lk.innerHTML = `<span class="key">C</span>Link`;
     lk.title = 'Join two buildings with a conveyor, or an arm if they are close. Carries what the first makes that the second uses.';
     lk.dataset.tool = 'link';
     lk.onclick = () => this.tools.setTool(this.tools.st.tool.kind === 'link' ? { kind: 'select' } : { kind: 'link' });
@@ -223,11 +228,22 @@ export class Hud {
     lg.title = 'Overlay: what haulers are carrying from where to where, and inputs asking with nothing on the way.';
     lg.dataset.overlay = 'logistics';
     lg.onclick = () => this.toggleLogistics();
+    const pw = el('button', '', this.bar);
+    pw.innerHTML = `<span class="key">P</span>Power`;
+    pw.title = 'Overlay: how far each power network reaches, and how it is doing.';
+    pw.dataset.overlay = 'power';
+    pw.onclick = () => this.togglePower();
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === 'INPUT') return;
       if (e.code === 'KeyT') this.toggleTraffic();
       if (e.code === 'KeyL') this.toggleLogistics();
+      if (e.code === 'KeyP') this.togglePower();
     });
+  }
+
+  togglePower(on = !this.power.overlay) {
+    this.power.setOverlay(on);
+    this.bar.querySelector('[data-overlay="power"]')?.classList.toggle('on', on);
   }
 
   toggleLogistics(on = !this.logistics.overlay) {
@@ -289,10 +305,12 @@ export class Hud {
   update(dt: number) {
     // Ghost label follows the ghost.
     const st = this.tools.st;
-    if (st.tool.kind === 'place' && st.pose && !st.valid && st.reason) {
+    const placeText = st.tool.kind === 'place' && st.pose ? (!st.valid ? st.reason : st.note) : '';
+    this.label.classList.toggle('note', st.tool.kind === 'place' && st.valid);
+    if (placeText) {
       const p = this.ghost.labelAt.clone().project(this.camera);
       this.label.style.display = '';
-      this.label.textContent = st.reason;
+      this.label.textContent = placeText;
       this.label.style.left = `${((p.x + 1) / 2) * window.innerWidth}px`;
       this.label.style.top = `${((1 - p.y) / 2) * window.innerHeight}px`;
     } else if (st.tool.kind === 'link' && st.reason && st.labelAt) {
@@ -320,7 +338,9 @@ export class Hud {
     const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     const total = s.haulers.length;
     const busy = s.haulers.filter((h) => h.job !== null).length;
-    const html = `<span class="mono">${clock}</span><span class="sep"></span>Haulers <span class="mono">${busy}/${total}</span> busy`;
+    const net = netOf(this.game.sim, s.hub);
+    const pw = net ? `<span class="sep"></span><span class="${net.sat < 1 ? 'warn' : ''}">Power <span class="mono">${Math.round(net.demand)}/${Math.round(net.supply)}</span></span>` : '';
+    const html = `<span class="mono">${clock}</span><span class="sep"></span>Haulers <span class="mono">${busy}/${total}</span> busy${pw}`;
     if (html !== this.lastInfo) {
       this.infoText.innerHTML = html;
       this.lastInfo = html;
@@ -346,7 +366,7 @@ export class Hud {
       this.lastSide = '';
       return;
     }
-    const html = b.type === 'hub' ? this.hubPanel(b) : this.buildingPanel(b);
+    const html = b.type === 'hub' ? this.hubPanel(b) : b.type === 'pylon' ? this.pylonPanel(b) : this.buildingPanel(b);
     if (html !== this.lastSide) {
       this.side.innerHTML = html;
       this.lastSide = html;
@@ -383,7 +403,8 @@ export class Hud {
     const def = BUILDINGS[b.type];
     const r = b.recipe ? RECIPES[b.recipe] : null;
     let h = `<h2>${def.name}</h2>`;
-    h += `<div class="status s-${b.status}"><span class="lamp"></span>${esc(statusText(b))}</div>`;
+    const working = b.status === 'working' && b.power < 1 && def.power ? `Working at ${Math.round(b.power * 100)}%: not enough power` : statusText(b);
+    h += `<div class="status s-${b.status}"><span class="lamp"></span>${esc(working)}</div>`;
     if (def.recipes.length > 1) {
       h += `<div class="recipes">`;
       for (const rid of def.recipes) {
@@ -402,10 +423,34 @@ export class Hud {
     if (ins.length) h += `<h3>Input</h3>` + ins.map(([i, s]) => this.slotRow(i, s, 'in', fed.has(`${b.id}:${i}`))).join('');
     if (outs.length) h += `<h3>Output</h3>` + outs.map(([i, s]) => this.slotRow(i, s, 'out')).join('');
     h += `<div class="row made"><span class="grow">Made</span><span class="mono">${b.made}</span></div>`;
+    h += this.powerRows(b);
     h += `<div class="buttons">`;
     if (ins.length) h += `<button data-action="fill" class="debug">Fill inputs</button>`;
     if (outs.length) h += `<button data-action="clear" class="debug">Clear outputs</button>`;
     h += `<button data-action="demolish">Demolish</button></div>`;
+    return h;
+  }
+
+  /** What a building uses or supplies, and how its network is doing. */
+  private powerRows(b: Building) {
+    const def = BUILDINGS[b.type];
+    const net = netOf(this.game.sim, b.id);
+    let h = '';
+    if (def.power) h += `<div class="row"><span class="grow">Uses</span><span class="mono">${def.power}</span><span class="note">power while working</span></div>`;
+    if (b.recipe && RECIPES[b.recipe].power) h += `<div class="row"><span class="grow">Supplies</span><span class="mono">${RECIPES[b.recipe].power}</span><span class="note">while burning</span></div>`;
+    if (def.supply) h += `<div class="row"><span class="grow">Supplies</span><span class="mono">${def.supply}</span><span class="note">always</span></div>`;
+    if (net) {
+      const state = net.supply <= 0 ? 'no supply' : net.sat < 1 ? `short, ${Math.round(net.sat * 100)}%` : 'enough';
+      h += `<div class="row"><span class="grow">Network</span><span class="mono">${Math.round(net.demand)}/${Math.round(net.supply)}</span><span class="note">${state}</span></div>`;
+    }
+    return h;
+  }
+
+  private pylonPanel(b: Building) {
+    let h = `<h2>Pylon</h2>`;
+    h += `<div class="recipe">${esc(BUILDINGS.pylon.blurb)}</div>`;
+    h += this.powerRows(b);
+    h += `<div class="buttons"><button data-action="demolish">Demolish</button></div>`;
     return h;
   }
 
@@ -414,6 +459,7 @@ export class Hud {
     let h = `<h2>Hub</h2>`;
     const busy = s.haulers.filter((x) => x.job !== null).length;
     h += `<div class="row"><span class="grow">Haulers</span><span class="mono">${s.haulers.length}</span><span class="note">${busy} busy</span></div>`;
+    h += this.powerRows(b);
     h += `<h3>Stored</h3>`;
     let any = false;
     for (const item of ITEM_IDS) {

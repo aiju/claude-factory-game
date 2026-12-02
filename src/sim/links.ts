@@ -467,7 +467,8 @@ export function tickLinks(sim: Sim) {
     const src = sim.d.byId.get(l.from);
     const dst = sim.d.byId.get(l.to);
     if (!src || !dst) continue;
-    const stepLen = l.speed * DT;
+    // Driven from the source's network: slow in a brownout, still without power.
+    const stepLen = l.speed * DT * (src.store ? 1 : src.power);
     for (let k = 0; k < l.pos.length; k++) {
       const limit = k === 0 ? l.length : l.pos[k - 1] - l.spacing;
       l.pos[k] = Math.max(l.pos[k], Math.min(l.pos[k] + stepLen, limit));

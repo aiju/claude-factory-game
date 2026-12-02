@@ -47,6 +47,11 @@ const SHOTS = [
   { name: 'm4-logistics', scenario: 'm2', ticks: 5400, logistics: true, cam: { x: 135, z: 118, dist: 90, yaw: -25, pitch: 55 } },
   { name: 'm4-arm', scenario: 'm4-arm', ticks: 900, cam: { x: 149, z: 104, dist: 16, yaw: -30, pitch: 38 } },
   { name: 'm4-cross', scenario: 'm4-cross', ticks: 2700, cam: { x: 124, z: 100, dist: 60, yaw: -30, pitch: 40 } },
+  { name: 'm5-brownout', scenario: 'm5-brownout', ticks: 60, cam: { x: 128, z: 118, dist: 60, yaw: 160, pitch: 42 } },
+  { name: 'm5-generator', scenario: 'm5-generator', ticks: 60, cam: { x: 132, z: 128, dist: 60, yaw: -20, pitch: 45 } },
+  { name: 'm5-generator-close', scenario: 'm5-generator', ticks: 60, cam: { x: 140, z: 140, dist: 18, yaw: -30, pitch: 38 } },
+  { name: 'm5-pylons', scenario: 'm5-pylons', ticks: 1800, cam: { x: 114, z: 165, dist: 75, yaw: -30, pitch: 45 } },
+  { name: 'm5-power', scenario: 'm5-pylons', ticks: 1800, power: true, cam: { x: 114, z: 165, dist: 90, yaw: -30, pitch: 55 } },
   { name: 'm2-starved', scenario: 'm2-small', ticks: 5400, cam: { x: 140, z: 122, dist: 70, yaw: -25, pitch: 50 } },
 ];
 
@@ -77,6 +82,7 @@ try {
     if (s.scenario) q.set('scenario', s.scenario);
     if (s.traffic) q.set('traffic', '1');
     if (s.logistics) q.set('logistics', '1');
+    if (s.power) q.set('power', '1');
     await page.goto(`http://localhost:${PORT}/?${q}`);
     await page.waitForFunction(() => window.__game?.ready, null, { timeout: 60000 });
     await page.evaluate(({ cam, ticks, js }) => {

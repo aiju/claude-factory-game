@@ -42,6 +42,16 @@ export interface BuildingModel {
   /** Where smoke leaves, local, and what sort. */
   smokeAt: THREE.Vector3 | null;
   smokeKind?: 'stack' | 'exhaust';
+  /** Where power wires attach, local. */
+  wireAt: THREE.Vector3;
+}
+
+/** A short post with an insulator on top, for the power wires. Returns where the wire attaches. */
+function wirePost(st: Builder, x: number, y: number, z: number, h: number): THREE.Vector3 {
+  st.box('structure', 0.09, h, 0.09, x, y, z, { c: 0.01 });
+  st.box('structure', 0.36, 0.06, 0.06, x, y + h - 0.12, z, { c: 0.008 });
+  for (let k = 0; k < 3; k++) st.cyl('hull', 0.07, 0.07, 0.04, x, y + h + k * 0.07, z, { segs: 8, c: 0.008 });
+  return new THREE.Vector3(x, y + h + 0.2, z);
 }
 
 /** Concrete slab with expansion joints and a hazard-striped front edge. */
@@ -122,6 +132,7 @@ function finish(
     glow: extra.glow ?? null,
     smokeAt: extra.smokeAt ?? null,
     smokeKind: extra.smokeKind,
+    wireAt: extra.wireAt ?? new THREE.Vector3(0, T + 3, 0),
   };
 }
 
@@ -243,7 +254,8 @@ function hub(): BuildingModel {
   st.box('hullSecondary', 0.34, 0.3, 4.6, -2.2, roof, cz + 0.4, { c: 0.03 });
   for (const z of [-1.2, 0, 1.2, 2.4]) st.box('hullDark', 0.4, 0.34, 0.06, -2.2, roof, cz + z, { c: 0.01 });
   const bulb = beacon(st, bx - 1.5, top + 0.12, bz + 1.3);
-  return finish('hub', st, wb, bulb, { bins, parts: { dish } });
+  const wireAt = wirePost(st, W / 2 - 0.5, roof, cz - D / 2 + 0.5, 1.4);
+  return finish('hub', st, wb, bulb, { bins, parts: { dish }, wireAt });
 }
 
 // ---------------------------------------------------------------------------
@@ -326,7 +338,9 @@ function extractor(): BuildingModel {
   const outTrays: TraySpot[] = [{ x: 0.75, y: T, z: 1.4, w: 1.6, d: 1.05 }];
   trays(st, outTrays);
   const bulb = beacon(st, 0, top + 0.76, cz);
+  const wireAt = wirePost(st, ex - 0.5, T + 1.2, ez - 0.3, 1.1);
   return finish('extractor', st, wb, bulb, {
+    wireAt,
     outTrays,
     parts: { piston },
     smokeAt: new THREE.Vector3(ex + 0.45, T + 2.25, ez - 0.2),
@@ -430,7 +444,9 @@ function smelter(): BuildingModel {
   trays(st, inTrays);
   trays(st, outTrays);
   const bulb = beacon(st, cx + 0.3, T + 1.5, cz - 0.2);
+  const wireAt = wirePost(st, cx - 0.35, T + 1.5, cz - 0.3, 1.0);
   return finish('smelter', st, wb, bulb, {
+    wireAt,
     inTrays,
     outTrays,
     parts: { mouth },
@@ -537,7 +553,116 @@ function fabricator(): BuildingModel {
   trays(st, inTrays);
   trays(st, outTrays);
   const bulb = beacon(st, px, crown + 0.7, cz + 0.4);
-  return finish('fabricator', st, wb, bulb, { inTrays, outTrays, parts: { ram } });
+  const wireAt = wirePost(st, hx - HW / 2 + 0.4, roof, cz - HD / 2 + 0.4, 1.0);
+  return finish('fabricator', st, wb, bulb, { inTrays, outTrays, parts: { ram }, wireAt });
+}
+
+// ---------------------------------------------------------------------------
+// Generator: a coal-fired boiler set. A horizontal drum over a firebox with a
+// glowing door, a tall stack, a turbine house with a cooling fan on its roof
+// (the moving part), and a transformer with its insulators. A hopper feeds
+// coal from the in-tray to the firebox.
+
+function generator(): BuildingModel {
+  const st = new Builder();
+  const wb = new Builder(st);
+  const gb = new Builder();
+  const rng = new Rand(71);
+  pad(st, 5, 5);
+  // Firebox and its door.
+  const fx = -1.25, fz = -0.15;
+  st.box('furnace', 1.5, 1.3, 1.2, fx, T, fz, { c: 0.04 });
+  st.on('front', fx, T, fz + 0.6, () => {
+    st.box('structure', 0.7, 0.6, 0.06, 0, 0.25, 0.01, { c: 0.01 });
+    st.ribs('hullDark', 1.3, 1.25, 4, 0.06, 0.05);
+  });
+  gb.box('furnaceGlow', 0.5, 0.36, 0.04, fx, T + 0.37, fz + 0.66, { c: 0 });
+  // Boiler drum on saddles across the back.
+  const dy = T + 1.65, dz = -1.4;
+  st.lathe('hullSecondary', [[0.3, 0], [0.7, 0.16], [0.7, 3.2], [0.3, 3.36]], 1.7, dy, dz, { rotZ: Math.PI / 2, segs: 18 });
+  for (const x of [-1.0, 0.0, 1.0]) st.cyl('structure', 0.73, 0.73, 0.06, x + 0.03, dy, dz, { rotZ: Math.PI / 2, segs: 18, c: 0.01 });
+  for (const x of [-1.1, 1.0]) st.box('structure', 0.14, dy - T - 0.4, 0.9, x, T, dz, { c: 0.02 });
+  st.pipe('hullDark', [[fx, T + 1.3, fz - 0.2], [fx, dy - 0.5, fz - 0.2], [fx, dy - 0.5, dz]], 0.12, { metal: 0.5 });
+  // Stack.
+  const sx = -1.85, sz = -1.95;
+  st.cyl('hullDark', 0.26, 0.34, 6.2, sx, T, sz, { segs: 14, c: 0.02 });
+  for (const y of [1.6, 3.2, 4.8]) st.cyl('structure', 0.34, 0.34, 0.07, sx, T + y, sz, { segs: 14, c: 0.01 });
+  st.cyl('structure', 0.3, 0.3, 0.4, sx, T + 6.2, sz, { segs: 14, c: 0.02 });
+  st.pipe('hullDark', [[fx - 0.5, T + 1.0, fz - 0.4], [sx, T + 1.0, sz + 0.2]], 0.14, { flanges: false });
+  // Turbine house: lit windows, a vent, the fan on its roof.
+  const tx = 1.35, tz = -0.15, TW = 1.9, TH = 1.6, TD = 1.6;
+  st.hull('hull', TW, TH, TD, tx, T, tz, rng, { cell: 0.75 });
+  st.on('front', tx, T + 1.0, tz + TD / 2, () => {
+    for (const x of [-0.5, 0.0, 0.5]) lit(wb, 0.34, 0.24, x, 0, 0.02);
+  });
+  st.on('left', tx - TW / 2, T + 0.3, tz, () => st.vent(0.8, 0.6, 0, 0, 4));
+  st.box('logistics', TW + 0.04, 0.1, 0.04, tx, T + 0.7, tz + TD / 2 + 0.01, { c: 0.01 });
+  st.cyl('hullDark', 0.55, 0.6, 0.3, tx, T + TH, tz, { segs: 16, c: 0.03 });
+  st.cyl('seam', 0.48, 0.48, 0.03, tx, T + TH + 0.29, tz, { segs: 16, c: 0 });
+  const fan = kitPart((b) => {
+    b.cyl('structure', 0.08, 0.08, 0.08, 0, 0, 0, { segs: 8, c: 0 });
+    for (let k = 0; k < 5; k++) b.box('hullSecondary', 0.1, 0.02, 0.42, 0, 0.03, 0.22, { rotY: (k / 5) * Math.PI * 2, c: 0.005 });
+  });
+  fan.position.set(tx, T + TH + 0.3, tz);
+  // Transformer: a tank with cooling fins and three bushings.
+  const xx = 1.55, xz = 1.25;
+  st.box('hullSecondary', 1.0, 0.8, 0.6, xx, T, xz - 0.25, { c: 0.03 });
+  for (let k = 0; k < 6; k++) st.box('hullDark', 0.04, 0.6, 0.2, xx - 0.4 + k * 0.16, T + 0.1, xz + 0.15, { c: 0.005 });
+  for (const dx of [-0.3, 0, 0.3]) for (let k = 0; k < 3; k++) st.cyl('hull', 0.07, 0.06, 0.08, xx + dx, T + 0.8 + k * 0.09, xz - 0.3, { segs: 8, c: 0.008 });
+  st.pipe('structure', [[tx + 0.6, T + 0.6, tz + TD / 2], [xx, T + 0.6, xz - 0.55]], 0.05, { flanges: false });
+  // Coal hopper over the in-tray, chuting into the firebox.
+  st.lathe('hullSecondary', [[0.18, 0], [0.55, 0.5, 1], [0.55, 0.6]], -1.3, T + 0.55, 1.45, { segs: 4, rotY: Math.PI / 4 });
+  st.box('hullDark', 0.4, 0.06, 0.8, -1.3, T + 0.85, 0.85, { c: 0.01, rotX: -0.5 });
+  const wireAt = wirePost(st, 2.15, T, 1.9, 2.6);
+  const glow = glowMaterial('structure', 'furnaceGlow', 0);
+  const door = partMesh(gb.geometry(), glow);
+  door.castShadow = false;
+  const inTrays: TraySpot[] = [{ x: -1.3, y: T, z: 1.75, w: 1.6, d: 1.05 }];
+  trays(st, inTrays);
+  const bulb = beacon(st, tx + 0.6, T + TH, tz - 0.55);
+  return finish('generator', st, wb, bulb, {
+    inTrays,
+    parts: { door, fan },
+    glow,
+    smokeAt: new THREE.Vector3(sx, T + 6.7, sz),
+    wireAt,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Pylon: a slim lattice mast on a footing, a crossarm with three insulator
+// strings, and a small power light on top.
+
+function pylon(): BuildingModel {
+  const st = new Builder();
+  const wb = new Builder(st);
+  const H = 7.0;
+  st.box('pad', 1.1, 0.5, 1.1, 0, -0.3, 0, { c: 0.03 });
+  const half = (f: number) => 0.42 - 0.3 * f;
+  const node = (sx: number, sz: number, f: number): V3 => [sx * half(f), 0.2 + H * f, sz * half(f)];
+  const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const levels = [0, 0.2, 0.4, 0.6, 0.8, 1];
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = corners[i], [bx, bz] = corners[(i + 1) % 4];
+    st.beam('structure', node(ax, az, 0), node(ax, az, 1), 0.08);
+    for (let k = 0; k < levels.length - 1; k++) {
+      st.beam('structure', node(ax, az, levels[k + 1]), node(bx, bz, levels[k + 1]), 0.04);
+      st.beam('hullDark', node(ax, az, levels[k]), node(bx, bz, levels[k + 1]), 0.03);
+    }
+  }
+  const top = 0.2 + H;
+  // Crossarm across the mast, insulators hanging from it.
+  st.box('structure', 2.4, 0.12, 0.14, 0, top - 0.6, 0, { c: 0.01 });
+  for (const sx of [-1, 1]) st.beam('structure', [sx * 0.12, top - 1.2, 0], [sx * 1.1, top - 0.55, 0], 0.05);
+  for (const x of [-1.0, 0, 1.0]) {
+    for (let k = 0; k < 4; k++) st.cyl('hull', 0.08, 0.08, 0.05, x, top - 0.68 - k * 0.09, 0, { segs: 8, c: 0.008 });
+  }
+  st.cyl('structure', 0.14, 0.14, 0.2, 0, top, 0, { segs: 8, c: 0.01 });
+  wb.cyl('structure', 0.1, 0.1, 0.12, 0, top + 0.2, 0, { segs: 8, c: 0 });
+  // No status lamp on a pylon.
+  const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), glowMaterial('hullSecondary', 'hazard', 0));
+  bulb.visible = false;
+  return finish('pylon', st, wb, bulb, { wireAt: new THREE.Vector3(0, top - 1.05, 0) });
 }
 
 function generic(type: BuildingTypeId): BuildingModel {
@@ -559,6 +684,10 @@ export function buildModel(type: BuildingTypeId): BuildingModel {
       return smelter();
     case 'fabricator':
       return fabricator();
+    case 'generator':
+      return generator();
+    case 'pylon':
+      return pylon();
     default:
       return generic(type);
   }

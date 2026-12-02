@@ -10,12 +10,13 @@ import { addHaulers, tickHaulers } from './haul';
 import { createGround, decodeGround, encodeGround, tickGround, type Ground } from './ground';
 import { createNav, navAddBuilding, type NavGrid } from './nav';
 import { navAddSupports, tickLinks } from './links';
+import { createGrid, tickPower, type PowerGrid } from './power';
 import { slot, tickBuilding } from './prod';
 import { createTerrain, heightAt, type Terrain } from './terrain';
 import type { Building, Hauler, Job, Link } from './types';
 import { ITEM_IDS } from '../data/items';
 
-export const STATE_VERSION = 5;
+export const STATE_VERSION = 6;
 
 export interface WorldState {
   version: number;
@@ -43,6 +44,8 @@ export interface Derived {
   nav: NavGrid;
   /** Bumped whenever a cell changes road level, so the view can refresh. */
   groundVersion: number;
+  /** Power networks and wiring. */
+  power: PowerGrid;
 }
 
 export interface Sim {
@@ -96,12 +99,14 @@ export function simFromState(state: WorldState, map: MapDef = MAP): Sim {
   const terrain = createTerrain(map);
   const sim: Sim = {
     state,
-    d: { terrain, byId: new Map(), index: createIndex(), nav: { size: 0 } as NavGrid, groundVersion: 0 },
+    d: { terrain, byId: new Map(), index: createIndex(), nav: { size: 0 } as NavGrid, groundVersion: 0, power: createGrid() },
     map,
     pending: [],
     results: [],
   };
   buildDerived(sim);
+  // Networks and their totals, so they read right before the first tick.
+  tickPower(sim);
   return sim;
 }
 
@@ -117,7 +122,8 @@ export function step(sim: Sim): void {
     for (const cmd of cmds) sim.results.push({ cmd, res: exec(sim, cmd), tick: sim.state.tick });
     if (sim.results.length > 100) sim.results.splice(0, sim.results.length - 100);
   }
-  for (const b of sim.state.buildings) tickBuilding(b);
+  tickPower(sim);
+  for (const b of sim.state.buildings) tickBuilding(b, BUILDINGS[b.type].power ? b.power : 1);
   tickLinks(sim);
   tickHaulers(sim);
   tickGround(sim);
